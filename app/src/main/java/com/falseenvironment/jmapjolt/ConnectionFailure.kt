@@ -100,3 +100,26 @@ private fun Throwable.readableMessage(): String? =
                 it
             }
         }
+
+/**
+ * Delay before the next sync attempt after [consecutiveFailures] failures (1-based).
+ * Exponential, so a flapping server gets 10s, 20s, 40s… up to two minutes. Rate limiting
+ * starts much slower and backs off further, because the server is explicitly asking to
+ * stop. `Retry-After` is not usable here: jmap-client 0.9.0 does not expose the HTTP
+ * response headers, so the status code is the only hint available.
+ *
+ * Kept free of Android so the schedule stays unit-testable.
+ */
+internal fun syncRetryDelayMs(consecutiveFailures: Int, problem: ConnectionProblem): Long {
+    val rateLimited = problem == ConnectionProblem.RATE_LIMIT
+    val base = if (rateLimited) RATE_LIMIT_RETRY_BASE_MS else SYNC_RETRY_BASE_MS
+    val cap = if (rateLimited) RATE_LIMIT_RETRY_MAX_MS else SYNC_RETRY_MAX_MS
+    val doublings = (consecutiveFailures - 1).coerceIn(0, MAX_BACKOFF_DOUBLINGS)
+    return (base shl doublings).coerceAtMost(cap)
+}
+
+private const val SYNC_RETRY_BASE_MS = 10_000L
+private const val SYNC_RETRY_MAX_MS = 120_000L
+private const val RATE_LIMIT_RETRY_BASE_MS = 60_000L
+private const val RATE_LIMIT_RETRY_MAX_MS = 300_000L
+private const val MAX_BACKOFF_DOUBLINGS = 5

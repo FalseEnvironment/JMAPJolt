@@ -2061,6 +2061,9 @@ class MainActivity : AppCompatActivity() {
                     // cheap probe matches, the heavy refetch is skipped entirely.
                     val lastEmailStates = HashMap<String, String>()
                     var signedOut = false
+                    // Exponential backoff for consecutive failures, so a rate-limited or
+                    // flapping server is not hit again every 10 seconds.
+                    var consecutiveFailures = 0
                     // Poll only while the screen is started. In the background the
                     // UnifiedPush distributor (or the SSE service) owns delivery, and this
                     // loop used to keep probing every 10 s just because the activity was
@@ -2088,6 +2091,7 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                         while (true) {
+                            var nextDelay = SYNC_POLL_INTERVAL_MS
                             try {
                                 if (folderCache[currentFolderId] == null) {
                                     status.text =
@@ -2100,6 +2104,7 @@ class MainActivity : AppCompatActivity() {
                                     if (folderCache[currentFolderId] != null &&
                                                 emailStatesUnchanged(allAccounts, freshStates, lastEmailStates)
                                     ) {
+                                        consecutiveFailures = 0
                                         notifySyncSuccess()
                                         reportFirstResult()
                                         delay(SYNC_POLL_INTERVAL_MS)
@@ -2162,6 +2167,7 @@ class MainActivity : AppCompatActivity() {
                                     status.text = if (merged.isEmpty())
                                         getString(R.string.status_sync_ok_empty, folderTitle, debugTs())
                                     else getString(R.string.status_sync_ok, merged.size, debugTs(), folderTitle)
+                                    consecutiveFailures = 0
                                     notifySyncSuccess()
                                     reportFirstResult()
                                     delay(SYNC_POLL_INTERVAL_MS)
@@ -2172,6 +2178,7 @@ class MainActivity : AppCompatActivity() {
                                 if (folderCache[currentFolderId] != null &&
                                             emailStatesUnchanged(listOf(account), freshStates, lastEmailStates)
                                 ) {
+                                    consecutiveFailures = 0
                                     notifySyncSuccess()
                                     reportFirstResult()
                                     delay(SYNC_POLL_INTERVAL_MS)
@@ -2305,6 +2312,7 @@ class MainActivity : AppCompatActivity() {
                                         if (fresh.isEmpty())
                                                 getString(R.string.status_sync_ok_empty, folderTitle, debugTs())
                                         else getString(R.string.status_sync_ok, fresh.size, debugTs(), folderTitle)
+                                consecutiveFailures = 0
                                 notifySyncSuccess()
                                 reportFirstResult()
                             } catch (e: CancellationException) {
@@ -2318,6 +2326,7 @@ class MainActivity : AppCompatActivity() {
                                     signedOut = true
                                     break
                                 }
+                                val failure = classifyConnectionFailure(e, currentNetworkStatus())
                                 status.text =
                                         getString(
                                                 R.string.status_sync_failed,
@@ -2334,8 +2343,16 @@ class MainActivity : AppCompatActivity() {
                                         loadingOverlay.alpha = 1f
                                     }.start()
                                 }
+                                if (failure.problem == ConnectionProblem.AUTH) {
+                                    // Wrong or expired password: retrying cannot fix it and some
+                                    // servers lock the account, so wait for the sign-in action.
+                                    signedOut = true
+                                    break
+                                }
+                                consecutiveFailures++
+                                nextDelay = syncRetryDelayMs(consecutiveFailures, failure.problem)
                             }
-                            delay(SYNC_POLL_INTERVAL_MS)
+                            delay(nextDelay)
                         }
                     }
                     if (signedOut) return@launch
