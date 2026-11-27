@@ -1079,10 +1079,21 @@ internal fun MainActivity.moveDetailEmail(email: DisplayEmail) {
             runCatching { jmapClient.fetchMailboxes(acc) }.getOrNull()?.let { mailboxCache = it }
         }
     } else {
+        val activity = this
         lifecycleScope.launch {
-            val mailboxes = jmapClient.fetchMailboxes(acc)
-            mailboxCache = mailboxes
-            present(mailboxes)
+            val mailboxes = try {
+                jmapClient.fetchMailboxes(acc)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // No cached list to fall back on: say so instead of opening an empty picker.
+                activity.showThemedSnackbar(AuthError.describe(activity, e))
+                null
+            }
+            if (mailboxes != null) {
+                mailboxCache = mailboxes
+                present(mailboxes)
+            }
         }
     }
 }

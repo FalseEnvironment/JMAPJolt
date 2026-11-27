@@ -2089,6 +2089,10 @@ class MainActivity : AppCompatActivity() {
                             if (freshIds != cachedIds) {
                                 navigationView.post { rebuildDrawerMenu() }
                             }
+                        }.onFailure {
+                            // fetchMailboxes throws now, so a transient failure keeps the
+                            // previous list instead of blanking the folder drawer.
+                            Log.w(TAG, "Mailbox refresh failed; keeping the cached list", it)
                         }
                         while (true) {
                             var nextDelay = SYNC_POLL_INTERVAL_MS

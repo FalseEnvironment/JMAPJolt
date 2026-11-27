@@ -63,10 +63,10 @@ class JMapClientUrlTest {
     // --- buildSessionCandidates --------------------------------------------
 
     private val expectedForExampleCom = listOf(
-        "https://mail.example.com/",
         "https://mail.example.com/.well-known/jmap",
         "https://mail.example.com/jmap",
-        "https://mail.example.com/jmap/session"
+        "https://mail.example.com/jmap/session",
+        "https://mail.example.com/"
     )
 
     @Test
@@ -111,10 +111,10 @@ class JMapClientUrlTest {
     fun `a non-default port is preserved on every candidate`() {
         assertEquals(
             listOf(
-                "https://mail.example.com:8443/",
                 "https://mail.example.com:8443/.well-known/jmap",
                 "https://mail.example.com:8443/jmap",
-                "https://mail.example.com:8443/jmap/session"
+                "https://mail.example.com:8443/jmap/session",
+                "https://mail.example.com:8443/"
             ),
             JMapClient.buildSessionCandidates("mail.example.com:8443")
         )

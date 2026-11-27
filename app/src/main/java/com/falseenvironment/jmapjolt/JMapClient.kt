@@ -120,7 +120,7 @@ class JMapClient(private val context: Context) {
                         // without the password, so a session cached earlier in the process
                         // would be returned as-is and any password would "authenticate".
                         // The login probe must always make an authenticated request.
-                        val session = client.getSession().get(12, TimeUnit.SECONDS)
+                        val session = client.getSession().get(SESSION_PROBE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                         val apiUrl = session.getApiUrl().toString()
                         val accountId = session.getPrimaryAccount(MailAccountCapability::class.java)
                             ?: throw IllegalStateException("No mail account found on JMAP session")
@@ -134,7 +134,7 @@ class JMapClient(private val context: Context) {
                                 .ids(emptyArray())
                                 .properties(arrayOf("id"))
                                 .build()
-                        ).get(12, TimeUnit.SECONDS)
+                        ).get(SESSION_PROBE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
 
                         return@withContext ConnectResult(
                             success = true,
@@ -194,7 +194,7 @@ class JMapClient(private val context: Context) {
                 try {
                     JmapClient(BearerAuthHttpAuthentication(email, accessToken), httpUrl)
                         .use { client ->
-                            val session = client.getSession().get(12, TimeUnit.SECONDS)
+                            val session = client.getSession().get(SESSION_PROBE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                             val apiUrl = session.getApiUrl().toString()
                             val accountId = session.getPrimaryAccount(MailAccountCapability::class.java)
                                 ?: throw IllegalStateException("No mail account found on JMAP session")
@@ -205,7 +205,7 @@ class JMapClient(private val context: Context) {
                                     .ids(emptyArray())
                                     .properties(arrayOf("id"))
                                     .build()
-                            ).get(12, TimeUnit.SECONDS)
+                            ).get(SESSION_PROBE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
 
                             return@withContext ConnectResult(
                                 success = true,
@@ -780,24 +780,22 @@ class JMapClient(private val context: Context) {
         client.use { jmapClient ->
             val session = jmapClient.getSession().get(12, TimeUnit.SECONDS)
             val accountId = session.getPrimaryAccount(MailAccountCapability::class.java)
-                ?: return@withContext emptyList()
+                ?: throw IllegalStateException("No mail account found on the server")
 
             val call = rs.ltt.jmap.common.method.call.mailbox.GetMailboxMethodCall.builder()
                 .accountId(accountId)
                 .build()
 
-            try {
-                val response = jmapClient.call(call).get().getMain(rs.ltt.jmap.common.method.response.mailbox.GetMailboxMethodResponse::class.java)
-                response.list?.map {
-                    MailboxInfo(
-                        it.id, it.name, it.role?.name, it.parentId,
-                        it.totalEmails ?: 0, it.unreadEmails ?: 0
-                    )
-                } ?: emptyList()
-            } catch (e: Exception) {
-                Log.e(TAG, "fetchMailboxes failed", e)
-                emptyList()
-            }
+            // Failures propagate: an empty list must mean "no mailboxes", never "the call
+            // failed". Callers that cache this list keep their previous copy on an error
+            // instead of blanking the drawer.
+            val response = jmapClient.call(call).get().getMain(rs.ltt.jmap.common.method.response.mailbox.GetMailboxMethodResponse::class.java)
+            response.list?.map {
+                MailboxInfo(
+                    it.id, it.name, it.role?.name, it.parentId,
+                    it.totalEmails ?: 0, it.unreadEmails ?: 0
+                )
+            } ?: emptyList()
         }
     }
 
@@ -2139,6 +2137,12 @@ class JMapClient(private val context: Context) {
         const val DEFAULT_EMAIL_LIMIT = 50L
 
         /**
+         * Per-candidate cap while logging in. Four candidates are tried in the worst case,
+         * and a black-holed host must not hold the login screen for a minute.
+         */
+        private const val SESSION_PROBE_TIMEOUT_SECONDS = 8L
+
+        /**
          * The only push data type mail notifications need: it fires when a message is
          * delivered. Subscribing with no `types` means "everything", which wakes the app
          * for sent mail, read flags and mailbox edits too.
@@ -2199,11 +2203,14 @@ class JMapClient(private val context: Context) {
             // Reject if the URL is structurally invalid after scheme normalisation.
             val parsed = base.toHttpUrlOrNull() ?: return emptyList()
             if (parsed.scheme != "https") return emptyList()
+            // Well-known first: it is the discovery endpoint the JMAP spec defines, so a
+            // standard server answers on the first attempt. The bare origin goes last: it
+            // is only a session on servers that happen to serve the object at "/".
             return listOf(
-                "$base/",
                 "$base/.well-known/jmap",
                 "$base/jmap",
-                "$base/jmap/session"
+                "$base/jmap/session",
+                "$base/"
             ).distinct()
         }
 

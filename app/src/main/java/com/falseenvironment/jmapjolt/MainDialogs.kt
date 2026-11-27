@@ -498,10 +498,21 @@ internal fun MainActivity.showMoreOptionsPopup(mode: androidx.appcompat.view.Act
                 runCatching { jmapClient.fetchMailboxes(resolvedAccount) }.getOrNull()?.let { mailboxCache = it }
             }
         } else {
+            val activity = this
             lifecycleScope.launch {
-                val mailboxes = jmapClient.fetchMailboxes(resolvedAccount)
-                mailboxCache = mailboxes
-                present(mailboxes)
+                val mailboxes = try {
+                    jmapClient.fetchMailboxes(resolvedAccount)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // No cached list to fall back on: say so instead of opening an empty picker.
+                    activity.showThemedSnackbar(AuthError.describe(activity, e))
+                    null
+                }
+                if (mailboxes != null) {
+                    mailboxCache = mailboxes
+                    present(mailboxes)
+                }
             }
         }
     })
