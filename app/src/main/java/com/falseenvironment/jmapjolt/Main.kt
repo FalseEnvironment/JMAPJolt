@@ -424,6 +424,13 @@ class MainActivity : AppCompatActivity() {
     internal var selectedFolder: Int = R.id.nav_inbox
     internal var prevUpdateFolder: Int = -1
     internal val folderCache = FolderCache()
+    /**
+     * Server summaries per "account|folder" for the folder currently in memory, so a delta
+     * sync can rebuild the window without re-downloading summaries that did not change.
+     * Never holds optimistic state: only what a full folder fetch returned.
+     */
+    internal val folderSummaryCache =
+            android.util.LruCache<String, Map<String, JMapClient.EmailSummary>>(4)
     internal var syncJob: Job? = null
 
     /** Completion of the current sync job's first fetch, used by pull-to-refresh. */
@@ -2170,13 +2177,62 @@ class MainActivity : AppCompatActivity() {
                                     delay(SYNC_POLL_INTERVAL_MS)
                                     continue
                                 }
+                                // State the list in memory was built from, captured before this
+                                // cycle's probe overwrites it: Email/changes needs the old one.
+                                val previousEmailState = lastEmailStates[account.email]
                                 lastEmailStates.putAll(freshStates)
 
                                 val mailboxId =
                                         if (role != null) resolveMailboxIdByRole(account, role)
                                         else null
+                                val summaryKey = "${account.email}|$currentFolderId"
+                                val cachedSummaries = folderSummaryCache.get(summaryKey).orEmpty()
+                                // Delta path: Email/changes says which summaries changed and
+                                // Email/query ids says what the window holds, so one new mail
+                                // no longer re-downloads every summary in the folder. Favourite
+                                // and label folders keep the full path: their extra filters are
+                                // not worth duplicating, and their windows are usually small.
+                                val deltaMailboxId = subfolderMailboxId ?: mailboxId
+                                val deltaApplies =
+                                        !isFav && labelKeyword == null &&
+                                                (isInbox || deltaMailboxId != null) &&
+                                                previousEmailState != null &&
+                                                cachedSummaries.isNotEmpty()
+                                val delta = if (deltaApplies && previousEmailState != null) {
+                                    jmapClient.fetchEmailChanges(
+                                            account, previousEmailState, MAX_DELTA_CHANGES.toLong()
+                                    )
+                                } else null
+                                val deltaFresh: List<JMapClient.EmailSummary>? =
+                                        if (delta != null && !delta.hasMoreChanges &&
+                                                        delta.changedIds.size <= MAX_DELTA_CHANGES
+                                        ) {
+                                            try {
+                                                val ids = jmapClient.fetchEmailIds(
+                                                        account, deltaMailboxId, emailLimit
+                                                )
+                                                val stale = ids.filter {
+                                                    cachedSummaries[it] == null ||
+                                                            it in delta.changedIds
+                                                }.toSet()
+                                                val fetched = if (stale.isEmpty()) emptyMap()
+                                                        else jmapClient.fetchEmailsById(
+                                                                account, stale.toList(), withBodies = false
+                                                        ).associateBy { it.id }
+                                                // An id we asked for and did not get back is gone:
+                                                // keep only what the server actually returned.
+                                                mergeEmailWindow(
+                                                        ids, cachedSummaries, fetched, stale
+                                                )
+                                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                Log.w(TAG, "Delta sync failed, full folder fetch", e)
+                                                null
+                                            }
+                                        } else null
                                 val fresh =
-                                        if (labelKeyword != null) {
+                                        deltaFresh ?: if (labelKeyword != null) {
                                             jmapClient.fetchEmailsByKeyword(account, labelKeyword, emailLimit)
                                         } else if (subfolderMailboxId != null) {
                                             jmapClient.fetchEmails(account, subfolderMailboxId, emailLimit)
@@ -2189,6 +2245,9 @@ class MainActivity : AppCompatActivity() {
                                         } else {
                                             jmapClient.fetchEmails(account, mailboxId, emailLimit)
                                         }
+                                // Cache the server truth for the next delta pass; optimistic
+                                // state is applied later and never stored here.
+                                folderSummaryCache.put(summaryKey, fresh.associateBy { it.id })
 
                                 val newEmailsList =
                                         fresh.map {
@@ -2579,6 +2638,9 @@ class MainActivity : AppCompatActivity() {
         private const val SSE_BACKOFF_INITIAL_MS = 5_000L
         private const val SSE_BACKOFF_MAX_MS = 60_000L
         private const val SSE_NO_ACCOUNT_RETRY_MS = 30_000L
+        // Cap on Email/changes before a full folder refetch: a huge change set (long
+        // offline, bulk move) costs more to reconcile than to download again.
+        private const val MAX_DELTA_CHANGES = 200
         // Chat-thread expansion reveals messages this many at a time.
         internal const val THREAD_PAGE = 5
         internal const val PREFS_NAME = "mail_prefs"

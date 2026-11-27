@@ -370,6 +370,113 @@ class JMapClient(private val context: Context) {
         }
     }
 
+    /** Ids created, updated or destroyed since a state string (JMAP `Email/changes`). */
+    data class EmailChanges(
+        val created: Set<String>,
+        val updated: Set<String>,
+        val destroyed: Set<String>,
+        val hasMoreChanges: Boolean
+    ) {
+        /** Ids whose list summary must be downloaded again. */
+        val changedIds: Set<String> get() = created + updated
+    }
+
+    /**
+     * Ids of one window of the folder — the cheap half of a folder fetch — in exactly the
+     * order [fetchEmails] returns them. A null [mailboxId] means the inbox, resolved the
+     * same way [fetchEmails] resolves it.
+     */
+    suspend fun fetchEmailIds(
+        connectedAccount: ConnectedAccount,
+        mailboxId: String? = null,
+        limit: Long = DEFAULT_EMAIL_LIMIT,
+        position: Long = 0
+    ): List<String> = withContext(Dispatchers.IO) {
+        val client = newClient(connectedAccount)
+        client.use { jmapClient ->
+            val session = jmapClient.getSession().get(12, TimeUnit.SECONDS)
+            val accountId = session.getPrimaryAccount(MailAccountCapability::class.java)
+                ?: return@withContext emptyList()
+
+            if (!mailboxId.isNullOrBlank()) {
+                return@withContext queryEmailIds(jmapClient, accountId, mailboxId, limit, position)
+            }
+            val inboxIds = queryMailboxIds(jmapClient, accountId, JSONObject().put("role", "inbox"))
+            if (inboxIds.isEmpty()) {
+                throw IllegalStateException("Unable to resolve inbox mailbox id")
+            }
+            for (candidate in inboxIds) {
+                val ids = queryEmailIds(jmapClient, accountId, candidate, limit, position)
+                if (ids.isNotEmpty()) return@withContext ids
+            }
+            emptyList()
+        }
+    }
+
+    private fun queryEmailIds(
+        jmapClient: JmapClient,
+        accountId: String,
+        mailboxId: String,
+        limit: Long,
+        position: Long
+    ): List<String> {
+        val queryCall = rs.ltt.jmap.common.method.call.email.QueryEmailMethodCall.builder()
+            .accountId(accountId)
+            .filter(
+                rs.ltt.jmap.common.entity.filter.EmailFilterCondition.builder()
+                    .inMailbox(mailboxId)
+                    .build()
+            )
+            .sort(arrayOf(rs.ltt.jmap.common.entity.Comparator("receivedAt", false)))
+            .position(position)
+            .limit(limit)
+            .build()
+        return jmapClient.call(queryCall).get()
+            .getMain(rs.ltt.jmap.common.method.response.email.QueryEmailMethodResponse::class.java)
+            .ids?.toList()
+            .orEmpty()
+    }
+
+    /**
+     * Change set since [sinceState], capped at [maxChanges]. Null when the server refuses
+     * to calculate it (JMAP allows `cannotCalculateChanges`) or the request fails, which
+     * tells the caller to fall back to a full folder fetch.
+     */
+    suspend fun fetchEmailChanges(
+        connectedAccount: ConnectedAccount,
+        sinceState: String,
+        maxChanges: Long
+    ): EmailChanges? = withContext(Dispatchers.IO) {
+        val client = newClient(connectedAccount)
+        client.use { jmapClient ->
+            val session = jmapClient.getSession().get(12, TimeUnit.SECONDS)
+            val accountId = session.getPrimaryAccount(MailAccountCapability::class.java)
+                ?: return@withContext null
+            try {
+                val response = jmapClient.call(
+                    rs.ltt.jmap.common.method.call.email.ChangesEmailMethodCall.builder()
+                        .accountId(accountId)
+                        .sinceState(sinceState)
+                        .maxChanges(maxChanges)
+                        .build()
+                ).get().getMain(
+                    rs.ltt.jmap.common.method.response.email.ChangesEmailMethodResponse::class.java
+                )
+                EmailChanges(
+                    created = response.created?.toSet().orEmpty(),
+                    updated = response.updated?.toSet().orEmpty(),
+                    destroyed = response.destroyed?.toSet().orEmpty(),
+                    hasMoreChanges = response.isHasMoreChanges
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Email/changes unavailable; caller falls back to a full fetch", e)
+                null
+            }
+        }
+    }
+
     /**
      * Newest emails received after [afterEpochMillis] in every mailbox except Sent,
      * Drafts, Trash and Junk. This is the notification fallback for servers without
