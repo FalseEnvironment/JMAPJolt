@@ -199,6 +199,12 @@ class MainActivity : AppCompatActivity() {
     internal var detailPreviewPanel: LinearLayout? = null
     internal var detailPreviewWebView: android.webkit.WebView? = null
     internal var detailPreviewKey: String? = null
+    // Built documents for the detail view, by theme/accent/id/body length. Sanitising a
+    // body is tens of ms of main-thread work; a swipe must never pay it mid-gesture.
+    internal val detailHtmlCache =
+            object : android.util.LruCache<String, String>(2_000_000) {
+                override fun sizeOf(key: String, value: String): Int = value.length
+            }
     internal lateinit var mailSwipeRefresh: SwipeRefreshLayout
     internal lateinit var connectionBanner: LinearLayout
     internal lateinit var connectionBannerIcon: ImageView
@@ -1229,7 +1235,7 @@ class MainActivity : AppCompatActivity() {
         detailBody.setBackgroundColor(wvBgInt)
         // Show cached body immediately (zero latency) or a shimmer skeleton while fetching.
         val bodyAvailableNow = email.fullBody.isNotBlank()
-        detailWebView.loadEmailHtml(if (bodyAvailableNow) buildHtmlContent(email.fullBody) else buildSkeletonHtml())
+        detailWebView.loadEmailHtml(detailHtml(email))
         detailWebView.settings.blockNetworkImage = !EmailWebView.isImageLoadingEnabled(this)
 
         lifecycleScope.launch {
@@ -1258,7 +1264,7 @@ class MainActivity : AppCompatActivity() {
                 currentDetailEmail = displayEmail
                 // Only render if body was skeleton (not already rendered synchronously above).
                 if (!bodyAvailableNow) {
-                    detailWebView.loadEmailHtml(buildHtmlContent(displayEmail.fullBody))
+                    detailWebView.loadEmailHtml(detailHtml(displayEmail))
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to load email HTML", e)
@@ -1302,6 +1308,9 @@ class MainActivity : AppCompatActivity() {
             emails.getOrNull(curIdx - 1)?.let { prefetchEmailBody(it) }
             emails.getOrNull(curIdx + 1)?.let { prefetchEmailBody(it) }
         }
+        // Sanitise the neighbours once the open animation is over: doing it here, on an idle
+        // frame, keeps the first touch move of a swipe free of HTML work.
+        detailWebView.postDelayed({ warmDetailNeighbours() }, 400)
     }
 
 

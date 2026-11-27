@@ -355,8 +355,43 @@ internal fun MainActivity.ensureDetailPreviewPanel(): LinearLayout {
     return panel
 }
 
+/** The document to render for [email], built once and cached: the sanitiser is main-thread work. */
+internal fun MainActivity.detailHtml(email: DisplayEmail): String {
+    if (email.fullBody.isBlank()) return buildSkeletonHtml()
+    val key = "$currentTheme|$currentAccentColor|${email.id}|${email.fullBody.length}"
+    detailHtmlCache.get(key)?.let { return it }
+    return buildHtmlContent(email.fullBody).also { detailHtmlCache.put(key, it) }
+}
+
+/**
+ * Builds the documents for the neighbours while the detail is idle, so the first swipe in
+ * either direction finds them cached instead of sanitising them on the first touch move.
+ */
+internal fun MainActivity.warmDetailNeighbours() {
+    if (detailSwipeAnimating || !isShowingEmailDetail) return
+    val cur = currentDetailEmail ?: return
+    val idx = emails.indexOfFirst { it.id == cur.id }
+    if (idx < 0) return
+    val neighbours =
+            listOfNotNull(emails.getOrNull(idx + 1), emails.getOrNull(idx - 1))
+                    .filter { it.fullBody.isNotBlank() }
+    if (neighbours.isEmpty()) return
+    // Create the preview WebView here too: building one on the first touch move is a stall
+    // of its own. It stays hidden and loads nothing until a swipe asks for it.
+    ensureDetailPreviewPanel()
+    // One document at a time: a heavy body must not block the main thread twice in a row.
+    detailHtml(neighbours[0])
+    if (neighbours.size > 1) {
+        detailWebView.post {
+            if (!detailSwipeAnimating && isShowingEmailDetail) detailHtml(neighbours[1])
+        }
+    }
+}
+
 internal fun MainActivity.prepareDetailPreview(target: DisplayEmail, forward: Boolean) {
-    val key = "${target.id}:$forward"
+    // The body length is part of the key: a prefetched body landing after the preview was
+    // built from the cached (or empty) one must force a reload instead of a stale skeleton.
+    val key = "${target.id}:$forward:${target.fullBody.length}"
     if (detailPreviewKey == key) return
     detailPreviewKey = key
     val panel = ensureDetailPreviewPanel()
@@ -368,11 +403,7 @@ internal fun MainActivity.prepareDetailPreview(target: DisplayEmail, forward: Bo
     // paints its own dark-mode surface (#121212) over the theme colour while dragging.
     wv.setBackgroundColor(android.graphics.Color.TRANSPARENT)
     wv.settings.blockNetworkImage = !EmailWebView.isImageLoadingEnabled(this)
-    val html = if (target.fullBody.isNotBlank())
-        buildHtmlContent(target.fullBody)
-    else
-        buildSkeletonHtml()
-    wv.loadEmailHtml(html)
+    wv.loadEmailHtml(detailHtml(target))
 }
 
 internal fun MainActivity.onDetailSwipeDrag(dx: Float) {
@@ -463,6 +494,7 @@ internal fun MainActivity.onDetailSwipeEnd(dx: Float, velocityX: Float) {
                     panel.alpha = 1f
                     detailPreviewKey = null
                     detailSwipeAnimating = false
+                    detailWebView.postDelayed({ warmDetailNeighbours() }, 250)
                 }
                 .start()
         }
