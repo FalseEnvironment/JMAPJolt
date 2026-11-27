@@ -525,6 +525,12 @@ class MainActivity : AppCompatActivity() {
             JmapEventSourceService.setEnabled(this, false)
             JmapEventSourceService.stop(this)
             sseSwitch.isChecked = false
+            // The user wanted background notifications and refused the exemption. Without
+            // it the eventsource would be throttled, so lean on Doze-friendly periodic
+            // checks instead of going silent; UnifiedPush, if enabled, already covers it.
+            if (!PushSubscriptionManager.isEnabled(this)) {
+                EmailSyncWorker.scheduleFallback(this)
+            }
             showThemedSnackbar(getString(R.string.settings_sse_denied_background))
         }
     }

@@ -78,19 +78,23 @@ class JmapEventSourceService : Service() {
     private fun handleForegroundTimeout() {
         if (stoppedByTimeout) return
         stoppedByTimeout = true
-        Log.w(TAG, "dataSync FGS budget exhausted — stopping SSE")
+        Log.w(TAG, "dataSync FGS budget exhausted — stopping SSE, scheduling periodic fallback")
+        EmailSyncWorker.scheduleFallback(this)
         stopSelf()
     }
 
     private fun tryStartForeground(): Boolean = try {
         startForeground(NOTIFICATION_ID, buildNotification())
+        // The live connection is back: the periodic fallback would only duplicate it.
+        EmailSyncWorker.cancel(this)
         true
     } catch (e: Exception) {
         Log.e(TAG, "startForeground refused (FGS time-limit likely exhausted)", e)
-        // Same budget exhaustion as onTimeout(), just observed on the start path:
-        // keep the service down. UnifiedPush-only mode has no periodic fallback,
-        // so the next push/SSE event will drive the sync.
+        // Same budget exhaustion as onTimeout(), just observed on the start path. Without
+        // the eventsource nothing delivers mail in the background, so lean on the periodic
+        // worker until Android restores the budget.
         stoppedByTimeout = true
+        EmailSyncWorker.scheduleFallback(this)
         false
     }
 
@@ -238,6 +242,9 @@ class JmapEventSourceService : Service() {
 
         fun stop(context: Context) {
             context.stopService(Intent(context, JmapEventSourceService::class.java))
+            // The eventsource is going away on purpose (UnifiedPush took over, SSE turned
+            // off): the periodic fallback has no reason to keep running behind the user.
+            EmailSyncWorker.cancel(context)
         }
 
         fun isEnabled(context: Context): Boolean =
