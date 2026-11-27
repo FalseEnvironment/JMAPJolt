@@ -2044,41 +2044,120 @@ class MainActivity : AppCompatActivity() {
                         }
                         onFirstResult?.invoke()
                     }
-                    // Refresh mailbox list each sync cycle so new/deleted folders appear promptly.
-                    // Compare by id set, not list equality: the server may return mailboxes
-                    // in a different order each call, and a list-equality check would then
-                    // force a menu rebuild every cycle — fighting the user's local drag
-                    // reorder (subfolderDisplayOrder) with a visible flicker/reset.
-                    runCatching {
-                        val fresh = jmapClient.fetchMailboxes(account)
-                        // Counts are part of the identity comparison: the drawer shows them,
-                        // so a seen-state change on the server must rebuild the menu too.
-                        val freshIds = fresh.map {
-                            it.id to it.name to it.parentId to it.role to it.totalEmails to it.unreadEmails
-                        }.toSet()
-                        val cachedIds = mailboxCache?.map {
-                            it.id to it.name to it.parentId to it.role to it.totalEmails to it.unreadEmails
-                        }?.toSet()
-                        mailboxCache = fresh
-                        if (freshIds != cachedIds) {
-                            navigationView.post { rebuildDrawerMenu() }
-                        }
-                    }
                     // Account-wide Email state seen at the last full fetch; when the
                     // cheap probe matches, the heavy refetch is skipped entirely.
                     val lastEmailStates = HashMap<String, String>()
-                    while (true) {
-                        try {
-                            if (folderCache[currentFolderId] == null) {
-                                status.text =
-                                        getString(R.string.status_sync_contacting, folderTitle, debugTs())
+                    var signedOut = false
+                    // Poll only while the screen is started. In the background the
+                    // UnifiedPush distributor (or the SSE service) owns delivery, and this
+                    // loop used to keep probing every 10 s just because the activity was
+                    // still in the back stack. repeatOnLifecycle cancels the block on STOP
+                    // and re-runs it on START, so coming back to the app refreshes at once.
+                    repeatOnLifecycle(Lifecycle.State.STARTED) {
+                        // Refresh mailbox list each sync cycle so new/deleted folders appear promptly.
+                        // Compare by id set, not list equality: the server may return mailboxes
+                        // in a different order each call, and a list-equality check would then
+                        // force a menu rebuild every cycle — fighting the user's local drag
+                        // reorder (subfolderDisplayOrder) with a visible flicker/reset.
+                        runCatching {
+                            val fresh = jmapClient.fetchMailboxes(account)
+                            // Counts are part of the identity comparison: the drawer shows them,
+                            // so a seen-state change on the server must rebuild the menu too.
+                            val freshIds = fresh.map {
+                                it.id to it.name to it.parentId to it.role to it.totalEmails to it.unreadEmails
+                            }.toSet()
+                            val cachedIds = mailboxCache?.map {
+                                it.id to it.name to it.parentId to it.role to it.totalEmails to it.unreadEmails
+                            }?.toSet()
+                            mailboxCache = fresh
+                            if (freshIds != cachedIds) {
+                                navigationView.post { rebuildDrawerMenu() }
                             }
+                        }
+                        while (true) {
+                            try {
+                                if (folderCache[currentFolderId] == null) {
+                                    status.text =
+                                            getString(R.string.status_sync_contacting, folderTitle, debugTs())
+                                }
 
-                            if (isUnifiedInbox) {
-                                val allAccounts = BackgroundEmailSyncReceiver.readAllAccounts(this@MainActivity)
-                                val freshStates = fetchEmailStates(allAccounts)
+                                if (isUnifiedInbox) {
+                                    val allAccounts = BackgroundEmailSyncReceiver.readAllAccounts(this@MainActivity)
+                                    val freshStates = fetchEmailStates(allAccounts)
+                                    if (folderCache[currentFolderId] != null &&
+                                                emailStatesUnchanged(allAccounts, freshStates, lastEmailStates)
+                                    ) {
+                                        notifySyncSuccess()
+                                        reportFirstResult()
+                                        delay(SYNC_POLL_INTERVAL_MS)
+                                        continue
+                                    }
+                                    lastEmailStates.putAll(freshStates)
+                                    val failures = mutableListOf<Throwable>()
+                                    val merged = allAccounts.flatMap { acc ->
+                                        try {
+                                            val base = jmapClient.fetchEmails(acc, limit = emailLimit).map { e ->
+                                                DisplayEmail(
+                                                    e.id, e.subject, e.from, e.fromEmail,
+                                                    e.preview, e.fullBody, e.seen, e.isStarred,
+                                                    e.receivedAt, e.toEmail,
+                                                    ccEmail = e.ccEmail, bccEmail = e.bccEmail,
+                                                    attachments = e.attachments,
+                                                    accountEmail = acc.email,
+                                                    labels = e.keywords.toList(),
+                                                    threadId = e.threadId
+                                                )
+                                            }
+                                            // Chat-style threading: pull replies from other mailboxes
+                                            // (e.g. Sent) so a conversation groups under one head, same
+                                            // as the single-account inbox does.
+                                            val extra = if (threadConversationsEnabled) {
+                                                val threadIds = base.mapNotNull { it.threadId.ifBlank { null } }.toSet()
+                                                val haveIds = base.map { it.id }.toSet()
+                                                try {
+                                                    jmapClient.fetchThreadMembers(acc, threadIds, haveIds).map {
+                                                        DisplayEmail(
+                                                            it.id, it.subject, it.from, it.fromEmail, it.preview,
+                                                            it.fullBody, it.seen, it.isStarred, it.receivedAt, it.toEmail,
+                                                            ccEmail = it.ccEmail, bccEmail = it.bccEmail,
+                                                            attachments = it.attachments, accountEmail = acc.email,
+                                                            labels = it.keywords.toList(), threadId = it.threadId
+                                                        )
+                                                    }
+                                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                                    throw e
+                                                } catch (_: Exception) { emptyList() }
+                                            } else emptyList()
+                                            base + extra
+                                        } catch (e: kotlinx.coroutines.CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            failures += e
+                                            emptyList()
+                                        }
+                                    }.sortedByDescending { it.receivedAt }
+                                        .let { withLocalBodies(currentFolderId, it) }
+                                        .let { PendingMutations.apply(it, currentFolderId) }
+                                    // An all-account outage used to look like an empty inbox:
+                                    // surface it so the banner and the retry path can react.
+                                    if (failures.isNotEmpty() && failures.size == allAccounts.size) {
+                                        throw failures.first()
+                                    }
+                                    folderCache[currentFolderId] = merged
+                                    updateEmailsList(merged)
+                                    persistOfflineCache(currentFolderId, merged)
+                                    status.text = if (merged.isEmpty())
+                                        getString(R.string.status_sync_ok_empty, folderTitle, debugTs())
+                                    else getString(R.string.status_sync_ok, merged.size, debugTs(), folderTitle)
+                                    notifySyncSuccess()
+                                    reportFirstResult()
+                                    delay(SYNC_POLL_INTERVAL_MS)
+                                    continue
+                                }
+
+                                val freshStates = fetchEmailStates(listOf(account))
                                 if (folderCache[currentFolderId] != null &&
-                                            emailStatesUnchanged(allAccounts, freshStates, lastEmailStates)
+                                            emailStatesUnchanged(listOf(account), freshStates, lastEmailStates)
                                 ) {
                                     notifySyncSuccess()
                                     reportFirstResult()
@@ -2086,179 +2165,115 @@ class MainActivity : AppCompatActivity() {
                                     continue
                                 }
                                 lastEmailStates.putAll(freshStates)
-                                val failures = mutableListOf<Throwable>()
-                                val merged = allAccounts.flatMap { acc ->
-                                    try {
-                                        val base = jmapClient.fetchEmails(acc, limit = emailLimit).map { e ->
+
+                                val mailboxId =
+                                        if (role != null) resolveMailboxIdByRole(account, role)
+                                        else null
+                                val fresh =
+                                        if (labelKeyword != null) {
+                                            jmapClient.fetchEmailsByKeyword(account, labelKeyword, emailLimit)
+                                        } else if (subfolderMailboxId != null) {
+                                            jmapClient.fetchEmails(account, subfolderMailboxId, emailLimit)
+                                        } else if (isFav) {
+                                            jmapClient.fetchStarredEmails(account, emailLimit)
+                                        } else if (isInbox) {
+                                            jmapClient.fetchEmails(account, limit = emailLimit)
+                                        } else if (role != null && mailboxId == null) {
+                                            emptyList()
+                                        } else {
+                                            jmapClient.fetchEmails(account, mailboxId, emailLimit)
+                                        }
+
+                                val newEmailsList =
+                                        fresh.map {
                                             DisplayEmail(
-                                                e.id, e.subject, e.from, e.fromEmail,
-                                                e.preview, e.fullBody, e.seen, e.isStarred,
-                                                e.receivedAt, e.toEmail,
-                                                ccEmail = e.ccEmail, bccEmail = e.bccEmail,
-                                                attachments = e.attachments,
-                                                accountEmail = acc.email,
-                                                labels = e.keywords.toList(),
-                                                threadId = e.threadId
+                                                    it.id,
+                                                    it.subject,
+                                                    it.from,
+                                                    it.fromEmail,
+                                                    it.preview,
+                                                    it.fullBody,
+                                                    it.seen,
+                                                    it.isStarred,
+                                                    it.receivedAt,
+                                                    it.toEmail,
+                                                    ccEmail = it.ccEmail,
+                                                    bccEmail = it.bccEmail,
+                                                    attachments = it.attachments,
+                                                    accountEmail = account.email,
+                                                    labels = it.keywords.toList(),
+                                                    threadId = it.threadId
                                             )
                                         }
-                                        // Chat-style threading: pull replies from other mailboxes
-                                        // (e.g. Sent) so a conversation groups under one head, same
-                                        // as the single-account inbox does.
-                                        val extra = if (threadConversationsEnabled) {
-                                            val threadIds = base.mapNotNull { it.threadId.ifBlank { null } }.toSet()
-                                            val haveIds = base.map { it.id }.toSet()
-                                            try {
-                                                jmapClient.fetchThreadMembers(acc, threadIds, haveIds).map {
-                                                    DisplayEmail(
-                                                        it.id, it.subject, it.from, it.fromEmail, it.preview,
-                                                        it.fullBody, it.seen, it.isStarred, it.receivedAt, it.toEmail,
-                                                        ccEmail = it.ccEmail, bccEmail = it.bccEmail,
-                                                        attachments = it.attachments, accountEmail = acc.email,
-                                                        labels = it.keywords.toList(), threadId = it.threadId
-                                                    )
-                                                }
-                                            } catch (e: kotlinx.coroutines.CancellationException) {
-                                                throw e
-                                            } catch (_: Exception) { emptyList() }
-                                        } else emptyList()
-                                        base + extra
+                                // Chat-style threading: pull in replies that live in other
+                                // mailboxes (e.g. Sent) so a conversation groups under one head.
+                                val threadedList = if (isInbox && threadConversationsEnabled) {
+                                    val threadIds = newEmailsList.mapNotNull { it.threadId.ifBlank { null } }.toSet()
+                                    val haveIds = newEmailsList.map { it.id }.toSet()
+                                    val extra = try {
+                                        jmapClient.fetchThreadMembers(account, threadIds, haveIds).map {
+                                            DisplayEmail(
+                                                it.id, it.subject, it.from, it.fromEmail, it.preview,
+                                                it.fullBody, it.seen, it.isStarred, it.receivedAt, it.toEmail,
+                                                ccEmail = it.ccEmail, bccEmail = it.bccEmail,
+                                                attachments = it.attachments, accountEmail = account.email,
+                                                labels = it.keywords.toList(), threadId = it.threadId
+                                            )
+                                        }
                                     } catch (e: kotlinx.coroutines.CancellationException) {
                                         throw e
-                                    } catch (e: Exception) {
-                                        failures += e
-                                        emptyList()
-                                    }
-                                }.sortedByDescending { it.receivedAt }
-                                    .let { withLocalBodies(currentFolderId, it) }
-                                    .let { PendingMutations.apply(it, currentFolderId) }
-                                // An all-account outage used to look like an empty inbox:
-                                // surface it so the banner and the retry path can react.
-                                if (failures.isNotEmpty() && failures.size == allAccounts.size) {
-                                    throw failures.first()
+                                    } catch (_: Exception) { emptyList() }
+                                    (newEmailsList + extra).sortedByDescending { it.receivedAt }
+                                } else newEmailsList
+                                // A window shorter than requested is the whole folder.
+                                reachedFolderEnd = fresh.size < emailLimit
+                                folderQueryCount = fresh.size
+                                val mergedList = PendingMutations.apply(
+                                    applyOptimisticFavorite(withLocalBodies(currentFolderId, threadedList), isFav),
+                                    currentFolderId
+                                )
+                                folderCache[currentFolderId] = mergedList
+                                updateEmailsList(mergedList)
+                                persistOfflineCache(currentFolderId, mergedList)
+
+                                status.text =
+                                        if (fresh.isEmpty())
+                                                getString(R.string.status_sync_ok_empty, folderTitle, debugTs())
+                                        else getString(R.string.status_sync_ok, fresh.size, debugTs(), folderTitle)
+                                notifySyncSuccess()
+                                reportFirstResult()
+                            } catch (e: CancellationException) {
+                                // A STOP cancels this pass only: repeatOnLifecycle restarts it
+                                // on START. Returning from the launch would kill the loop for good.
+                                throw e
+                            } catch (e: Throwable) {
+                                Log.e(TAG, "Sync failed", e)
+                                if (handleOAuthReauth(e)) {
+                                    // Dead credentials: stop polling until the user signs in.
+                                    signedOut = true
+                                    break
                                 }
-                                folderCache[currentFolderId] = merged
-                                updateEmailsList(merged)
-                                persistOfflineCache(currentFolderId, merged)
-                                status.text = if (merged.isEmpty())
-                                    getString(R.string.status_sync_ok_empty, folderTitle, debugTs())
-                                else getString(R.string.status_sync_ok, merged.size, debugTs(), folderTitle)
-                                notifySyncSuccess()
-                                reportFirstResult()
-                                delay(SYNC_POLL_INTERVAL_MS)
-                                continue
-                            }
-
-                            val freshStates = fetchEmailStates(listOf(account))
-                            if (folderCache[currentFolderId] != null &&
-                                        emailStatesUnchanged(listOf(account), freshStates, lastEmailStates)
-                            ) {
-                                notifySyncSuccess()
-                                reportFirstResult()
-                                delay(SYNC_POLL_INTERVAL_MS)
-                                continue
-                            }
-                            lastEmailStates.putAll(freshStates)
-
-                            val mailboxId =
-                                    if (role != null) resolveMailboxIdByRole(account, role)
-                                    else null
-                            val fresh =
-                                    if (labelKeyword != null) {
-                                        jmapClient.fetchEmailsByKeyword(account, labelKeyword, emailLimit)
-                                    } else if (subfolderMailboxId != null) {
-                                        jmapClient.fetchEmails(account, subfolderMailboxId, emailLimit)
-                                    } else if (isFav) {
-                                        jmapClient.fetchStarredEmails(account, emailLimit)
-                                    } else if (isInbox) {
-                                        jmapClient.fetchEmails(account, limit = emailLimit)
-                                    } else if (role != null && mailboxId == null) {
-                                        emptyList()
-                                    } else {
-                                        jmapClient.fetchEmails(account, mailboxId, emailLimit)
-                                    }
-
-                            val newEmailsList =
-                                    fresh.map {
-                                        DisplayEmail(
-                                                it.id,
-                                                it.subject,
-                                                it.from,
-                                                it.fromEmail,
-                                                it.preview,
-                                                it.fullBody,
-                                                it.seen,
-                                                it.isStarred,
-                                                it.receivedAt,
-                                                it.toEmail,
-                                                ccEmail = it.ccEmail,
-                                                bccEmail = it.bccEmail,
-                                                attachments = it.attachments,
-                                                accountEmail = account.email,
-                                                labels = it.keywords.toList(),
-                                                threadId = it.threadId
+                                status.text =
+                                        getString(
+                                                R.string.status_sync_failed,
+                                                AuthError.describe(this@MainActivity, e),
+                                                debugTs()
                                         )
-                                    }
-                            // Chat-style threading: pull in replies that live in other
-                            // mailboxes (e.g. Sent) so a conversation groups under one head.
-                            val threadedList = if (isInbox && threadConversationsEnabled) {
-                                val threadIds = newEmailsList.mapNotNull { it.threadId.ifBlank { null } }.toSet()
-                                val haveIds = newEmailsList.map { it.id }.toSet()
-                                val extra = try {
-                                    jmapClient.fetchThreadMembers(account, threadIds, haveIds).map {
-                                        DisplayEmail(
-                                            it.id, it.subject, it.from, it.fromEmail, it.preview,
-                                            it.fullBody, it.seen, it.isStarred, it.receivedAt, it.toEmail,
-                                            ccEmail = it.ccEmail, bccEmail = it.bccEmail,
-                                            attachments = it.attachments, accountEmail = account.email,
-                                            labels = it.keywords.toList(), threadId = it.threadId
-                                        )
-                                    }
-                                } catch (e: kotlinx.coroutines.CancellationException) {
-                                    throw e
-                                } catch (_: Exception) { emptyList() }
-                                (newEmailsList + extra).sortedByDescending { it.receivedAt }
-                            } else newEmailsList
-                            // A window shorter than requested is the whole folder.
-                            reachedFolderEnd = fresh.size < emailLimit
-                            folderQueryCount = fresh.size
-                            val mergedList = PendingMutations.apply(
-                                applyOptimisticFavorite(withLocalBodies(currentFolderId, threadedList), isFav),
-                                currentFolderId
-                            )
-                            folderCache[currentFolderId] = mergedList
-                            updateEmailsList(mergedList)
-                            persistOfflineCache(currentFolderId, mergedList)
-
-                            status.text =
-                                    if (fresh.isEmpty())
-                                            getString(R.string.status_sync_ok_empty, folderTitle, debugTs())
-                                    else getString(R.string.status_sync_ok, fresh.size, debugTs(), folderTitle)
-                            notifySyncSuccess()
-                            reportFirstResult()
-                        } catch (_: CancellationException) {
-                            return@launch
-                        } catch (e: Throwable) {
-                            Log.e(TAG, "Sync failed", e)
-                            if (handleOAuthReauth(e)) return@launch
-                            status.text =
-                                    getString(
-                                            R.string.status_sync_failed,
-                                            AuthError.describe(this@MainActivity, e),
-                                            debugTs()
-                                    )
-                            notifySyncFailure(e)
-                            reportFirstResult()
-                            if (pendingMailboxShow) {
-                                pendingMailboxShow = false
-                                showMailboxScreen(skipRefresh = true)
-                                loadingOverlay.animate().alpha(0f).setDuration(350).withEndAction {
-                                    loadingOverlay.visibility = View.GONE
-                                    loadingOverlay.alpha = 1f
-                                }.start()
+                                notifySyncFailure(e)
+                                reportFirstResult()
+                                if (pendingMailboxShow) {
+                                    pendingMailboxShow = false
+                                    showMailboxScreen(skipRefresh = true)
+                                    loadingOverlay.animate().alpha(0f).setDuration(350).withEndAction {
+                                        loadingOverlay.visibility = View.GONE
+                                        loadingOverlay.alpha = 1f
+                                    }.start()
+                                }
                             }
+                            delay(SYNC_POLL_INTERVAL_MS)
                         }
-                        delay(SYNC_POLL_INTERVAL_MS)
                     }
+                    if (signedOut) return@launch
                 }
     }
 
