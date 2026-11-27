@@ -34,8 +34,8 @@ android {
         applicationId = "com.falseenvironment.jmapjolt"
         minSdk = 24
         targetSdk = 36
-        versionCode = 16
-        versionName = "0.25"
+        versionCode = 17
+        versionName = "0.26"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
