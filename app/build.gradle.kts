@@ -117,31 +117,31 @@ dependencies {
     implementation("androidx.viewpager2:viewpager2:1.1.0")
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.2.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
     implementation("androidx.security:security-crypto:1.1.0")
 
     // Offline email cache: Room over an encrypted (SQLCipher) database.
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-ktx:2.8.5")
     ksp("androidx.room:room-compiler:2.8.5")
-    implementation("net.zetetic:sqlcipher-android:4.19.1")
+    implementation("net.zetetic:sqlcipher-android:4.20.0")
     implementation("androidx.sqlite:sqlite:2.7.1")
 
     implementation("rs.ltt.jmap:jmap-client:0.9.0")
     // jmap-client 0.9.x declares Guava as 'provided' (no longer transitive) but uses it
     // throughout at runtime; the -android flavor avoids JRE-only classes under R8.
-    implementation("com.google.guava:guava:33.7.2-android")
+    implementation("com.google.guava:guava:33.8.0-android")
     implementation("com.github.UnifiedPush:android-connector:3.0.10")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("io.coil-kt:coil:2.7.0")
 
     // HTML parser behind the email body sanitizer (MIT).
-    implementation("org.jsoup:jsoup:1.23.2")
+    implementation("org.jsoup:jsoup:1.24.1")
 
     testImplementation("junit:junit:4.13.2")
     // The Android org.json stub is not implemented in local unit tests; use the real
     // implementation so payload parsers (EmailPush, ...) can be tested on the JVM.
-    testImplementation("org.json:json:20250517")
+    testImplementation("org.json:json:20260814")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
