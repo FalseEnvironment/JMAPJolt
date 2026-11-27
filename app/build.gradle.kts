@@ -7,7 +7,9 @@ plugins {
 
 android {
     namespace = "com.falseenvironment.jmapjolt"
-    compileSdk = 36
+    // Coil 3.6 requires compileSdk 37; targetSdk stays 36 until the release is ready to
+    // take on the API 37 behaviour changes.
+    compileSdk = 37
 
     buildFeatures {
         buildConfig = true
@@ -133,7 +135,10 @@ dependencies {
     implementation("com.google.guava:guava:33.8.0-android")
     implementation("com.github.UnifiedPush:android-connector:3.0.10")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
-    implementation("io.coil-kt:coil:2.7.0")
+    // Coil 3 ships no network fetcher in the core artifact; the OkHttp one reuses the
+    // OkHttp version jmap-client already brings in.
+    implementation("io.coil-kt.coil3:coil:3.6.3")
+    implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
 
     // HTML parser behind the email body sanitizer (MIT).
     implementation("org.jsoup:jsoup:1.24.1")
