@@ -12,9 +12,11 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
@@ -34,20 +36,22 @@ import org.json.JSONObject
 
 /**
  * One addressable attachment in an outgoing message. [uri] is a picker URI whose bytes
- * are staged to the app cache before the background send; [existingBlobId] is reused
- * as-is when a draft being edited already carries the attachment on the server.
+ * are staged to the app's outbox before the background send; [existingBlobId] is reused
+ * as-is when a draft being edited already carries the attachment on the server; [file]
+ * is a copy already staged by an outbox entry reopened for editing.
  */
 internal data class OutgoingAttachment(
     val name: String,
     val mimeType: String,
     val size: Long,
     val uri: android.net.Uri? = null,
-    val existingBlobId: String? = null
+    val existingBlobId: String? = null,
+    val file: java.io.File? = null
 )
 
 /**
  * Hands an email to WorkManager so upload and submission never block the compose UI.
- * The message body and attachment copies live in a staging directory: WorkManager's
+ * The message body and attachment copies live in a durable outbox directory: WorkManager's
  * input Data caps out at 10 KB, while a rich-text body or a video can be much larger.
  */
 internal object EmailSender {
@@ -60,12 +64,19 @@ internal object EmailSender {
         val subject: String,
         val bodyHtml: String,
         val attachments: List<OutgoingAttachment>,
-        val oldDraftId: String? = null
+        val oldDraftId: String? = null,
+        /** Outbox entry this send supersedes (a failed message reopened for editing). */
+        val replacesOutboxId: String? = null
     )
 
     sealed interface Event {
         data class Sent(val to: String, val subject: String) : Event
-        data class Failed(val message: String) : Event
+        /** [entryId] is the outbox entry the message was kept in, when there is one. */
+        data class Failed(
+            val message: String,
+            val entryId: String? = null,
+            val retryable: Boolean = false
+        ) : Event
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -81,7 +92,7 @@ internal object EmailSender {
                 if (t is kotlinx.coroutines.CancellationException) throw t
                 Log.e(TAG, "Could not stage outgoing attachments", t)
                 val message = t.message?.takeIf { it.isNotBlank() } ?: "Could not prepare the email"
-                notifyResult(app, false, request.to, message)
+                notifyFailed(app, request.to, null, message, canRetry = false)
                 _events.tryEmit(Event.Failed(message))
                 return@launch
             }
@@ -110,53 +121,163 @@ internal object EmailSender {
                 requestJson.put("attachments", attachmentsJson)
                 File(dir, REQUEST_FILE).writeText(requestJson.toString())
 
-                val work = OneTimeWorkRequestBuilder<EmailSendWorker>()
-                    .setConstraints(
-                        Constraints.Builder()
-                            .setRequiredNetworkType(NetworkType.CONNECTED)
-                            .build()
-                    )
-                    .setInputData(
-                        Data.Builder()
-                            .putString(EmailSendWorker.KEY_STAGING_DIR, dir.absolutePath)
-                            .build()
-                    )
-                    .build()
-                WorkManager.getInstance(app).enqueue(work)
+                // The entry is on disk with a complete request: from here it survives the
+                // process and is retried by the worker.
+                OutboxStore.mark(dir, OutboxState.QUEUED)
+                enqueue(app, dir)
+                request.replacesOutboxId
+                    ?.let { OutboxStore.entry(app, it) }
+                    ?.let { OutboxStore.discard(it) }
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
                 Log.e(TAG, "Could not queue outgoing email", t)
-                dir.deleteRecursively()
                 val message = t.message?.takeIf { it.isNotBlank() } ?: "Could not prepare the email"
-                notifyResult(app, false, request.to, message)
-                _events.tryEmit(Event.Failed(message))
+                // Keep the staged message: the user can retry or edit it from the outbox.
+                OutboxStore.mark(dir, OutboxState.FAILED, message)
+                notifyFailed(app, request.to, dir, message, canRetry = true)
+                _events.tryEmit(Event.Failed(message, dir.name))
             }
         }
+    }
+
+    /** (Re)queues the worker for [dir]. Safe to call again for an entry that failed. */
+    internal fun enqueue(context: Context, dir: java.io.File) {
+        val work = OneTimeWorkRequestBuilder<EmailSendWorker>()
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build()
+            )
+            .setInputData(
+                Data.Builder()
+                    .putString(EmailSendWorker.KEY_STAGING_DIR, dir.absolutePath)
+                    .build()
+            )
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+            WORK_PREFIX + dir.name,
+            ExistingWorkPolicy.KEEP,
+            work
+        )
     }
 
     internal fun publish(event: Event) {
         _events.tryEmit(event)
     }
 
-    internal fun notifySending(context: Context, to: String) {
+    internal fun notifySending(context: Context, to: String, dir: java.io.File?) {
         val text = context.getString(R.string.send_sending_text, to.ifBlank { "…" })
-        post(context, R.string.send_sending_title, text, ongoing = true)
+        post(context, dir?.name, R.string.send_sending_title, text, ongoing = true)
     }
 
-    internal fun notifyResult(context: Context, success: Boolean, to: String, detail: String?) {
-        if (success) {
-            post(context, R.string.send_sent_title, context.getString(R.string.send_sent_text, to), ongoing = false)
-        } else {
-            post(
-                context,
-                R.string.send_failed_title,
-                detail?.takeIf { it.isNotBlank() } ?: context.getString(R.string.send_failed_generic),
-                ongoing = false
+    internal fun notifySent(context: Context, to: String, dir: java.io.File?) {
+        post(
+            context,
+            dir?.name,
+            R.string.send_sent_title,
+            context.getString(R.string.send_sent_text, to),
+            ongoing = false
+        )
+    }
+
+    internal fun notifyRetrying(context: Context, to: String, dir: java.io.File) {
+        val text = context.getString(R.string.send_retrying_text, to.ifBlank { "…" })
+        post(
+            context,
+            dir.name,
+            R.string.send_retrying_title,
+            text,
+            ongoing = false,
+            actions = listOf(
+                outboxAction(context, dir.name, OutboxActionReceiver.ACTION_DISCARD,
+                    R.string.send_action_discard, R.drawable.ic_lucide_trash, 2)
             )
-        }
+        )
     }
 
-    private fun post(context: Context, titleRes: Int, text: String, ongoing: Boolean) {
+    internal fun notifyFailed(
+        context: Context,
+        to: String,
+        dir: java.io.File?,
+        detail: String?,
+        canRetry: Boolean
+    ) {
+        val text = detail?.takeIf { it.isNotBlank() }
+            ?: context.getString(R.string.send_failed_generic)
+        val id = dir?.name
+        val actions = if (id == null) emptyList() else buildList {
+            if (canRetry) add(outboxAction(context, id, OutboxActionReceiver.ACTION_RETRY,
+                R.string.send_action_retry, R.drawable.ic_rotate_ccw, 0))
+            add(editAction(context, id))
+            add(outboxAction(context, id, OutboxActionReceiver.ACTION_DISCARD,
+                R.string.send_action_discard, R.drawable.ic_lucide_trash, 2))
+        }
+        post(context, id, R.string.send_failed_title, text, ongoing = false, actions = actions)
+    }
+
+    /** The submission may have reached the server: no retry action, only review. */
+    internal fun notifyUnknown(context: Context, to: String, dir: java.io.File) {
+        val text = context.getString(R.string.send_unknown_text, to.ifBlank { "…" })
+        post(
+            context,
+            dir.name,
+            R.string.send_unknown_title,
+            text,
+            ongoing = false,
+            actions = listOf(
+                editAction(context, dir.name),
+                outboxAction(context, dir.name, OutboxActionReceiver.ACTION_DISCARD,
+                    R.string.send_action_discard, R.drawable.ic_lucide_trash, 2)
+            )
+        )
+    }
+
+    internal fun cancelNotification(context: Context, entryId: String) {
+        NotificationManagerCompat.from(context).cancel(notificationId(entryId))
+    }
+
+    private fun notificationId(entryId: String?): Int =
+        SEND_NOTIFICATION_ID + (entryId?.hashCode()?.and(0x3ff) ?: 0)
+
+    private fun outboxAction(
+        context: Context,
+        entryId: String,
+        action: String,
+        titleRes: Int,
+        iconRes: Int,
+        slot: Int
+    ): NotificationCompat.Action {
+        val intent = Intent(context, OutboxActionReceiver::class.java)
+            .setAction(action)
+            .putExtra(OutboxActionReceiver.EXTRA_ENTRY, entryId)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val pending = PendingIntent.getBroadcast(context, slot + entryId.hashCode(), intent, flags)
+        return NotificationCompat.Action(iconRes, context.getString(titleRes), pending)
+    }
+
+    private fun editAction(context: Context, entryId: String): NotificationCompat.Action {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(MainActivity.EXTRA_OUTBOX_ENTRY, entryId)
+        }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val pending = PendingIntent.getActivity(context, 1 + entryId.hashCode(), intent, flags)
+        return NotificationCompat.Action(
+            R.drawable.ic_lucide_pencil,
+            context.getString(R.string.send_action_edit),
+            pending
+        )
+    }
+
+    private fun post(
+        context: Context,
+        entryId: String?,
+        titleRes: Int,
+        text: String,
+        ongoing: Boolean,
+        actions: List<NotificationCompat.Action> = emptyList()
+    ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -172,7 +293,7 @@ internal object EmailSender {
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_lucide_send)
             .setContentTitle(context.getString(titleRes))
             .setContentText(text)
@@ -183,8 +304,8 @@ internal object EmailSender {
             .setAutoCancel(!ongoing)
             .setOngoing(ongoing)
             .setOnlyAlertOnce(ongoing)
-            .build()
-        NotificationManagerCompat.from(context).notify(SEND_NOTIFICATION_ID, notification)
+        actions.forEach { builder.addAction(it) }
+        NotificationManagerCompat.from(context).notify(notificationId(entryId), builder.build())
     }
 
     private fun ensureChannel(context: Context) {
@@ -206,8 +327,11 @@ internal object EmailSender {
     private const val TAG = "EmailSender"
     private const val CHANNEL_ID = "send_status"
     private const val SEND_NOTIFICATION_ID = 5001
-    internal const val STAGING_ROOT = "outbox"
     internal const val REQUEST_FILE = "request.json"
+    /** Tries before a retryable send is left to the user instead of retried again. */
+    internal const val MAX_ATTEMPTS = 5
+    /** Unique WorkManager name per outbox entry. */
+    internal const val WORK_PREFIX = "send-"
 }
 
 /** Keeps staged files inside the outbox directory: no separators, no traversal. */
@@ -226,21 +350,23 @@ internal class StagedAttachments(
 }
 
 /**
- * Copies picker URIs into the app cache, outside the main thread. Streaming from the
- * resulting files (instead of reading every byte into a ByteArray) keeps videos out of
- * the heap, and the copies remain readable once the picker's temporary grant is gone.
+ * Copies picker URIs and the files of an outbox entry reopened for editing into the
+ * durable outbox, outside the main thread. Streaming from the resulting files (instead of
+ * reading every byte into a ByteArray) keeps videos out of the heap, and the copies
+ * remain readable once the picker's temporary grant or the old entry is gone.
  */
 internal fun stageAttachments(
     context: Context,
     attachments: List<OutgoingAttachment>
 ): StagedAttachments {
-    val dir = File(File(context.cacheDir, EmailSender.STAGING_ROOT), UUID.randomUUID().toString())
+    val dir = File(OutboxStore.root(context), UUID.randomUUID().toString())
     if (!dir.mkdirs() && !dir.isDirectory) throw IOException("Could not create the outbox")
     return try {
         val staged = ArrayList<JMapClient.Attachment>(attachments.size)
         attachments.forEachIndexed { index, attachment ->
             val blobId = attachment.existingBlobId
             val uri = attachment.uri
+            val source = attachment.file
             if (!blobId.isNullOrBlank()) {
                 staged += JMapClient.Attachment(
                     name = attachment.name,
@@ -248,6 +374,16 @@ internal fun stageAttachments(
                     size = attachment.size,
                     data = ByteArray(0),
                     existingBlobId = blobId
+                )
+            } else if (source != null) {
+                val file = File(dir, "${index}_${safeAttachmentFileName(attachment.name)}")
+                source.copyTo(file, overwrite = true)
+                staged += JMapClient.Attachment(
+                    name = attachment.name,
+                    mimeType = attachment.mimeType,
+                    size = file.length(),
+                    data = ByteArray(0),
+                    file = file
                 )
             } else if (uri != null) {
                 val file = File(dir, "${index}_${safeAttachmentFileName(attachment.name)}")
@@ -280,74 +416,99 @@ class EmailSendWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        val stagingDir = inputData.getString(KEY_STAGING_DIR)?.let(::File)
+        val dir = inputData.getString(KEY_STAGING_DIR)?.let(::File)
             ?: return Result.failure()
-        val request = runCatching {
-            JSONObject(File(stagingDir, EmailSender.REQUEST_FILE).readText())
-        }.getOrNull() ?: return fail(stagingDir, "Could not read the outgoing message")
-
-        val accountEmail = request.optString("accountEmail")
-        val to = request.optString("to")
-        val cc = request.optString("cc")
-        val bcc = request.optString("bcc")
-        val subject = request.optString("subject")
-        val body = request.optString("body")
-        val oldDraftId = request.optString("oldDraftId").takeIf { it.isNotBlank() }
+        // Discarded by the user before the worker got here: nothing to report.
+        if (!dir.isDirectory) return Result.success()
+        val request = OutboxStore.request(dir)
+            ?: return discard(dir, "Could not read the outgoing message")
         val account = SecureStorage.connectedAccounts(applicationContext)
-            .firstOrNull { it.email.equals(accountEmail, ignoreCase = true) }
-            ?: return fail(stagingDir, "Account not found")
+            .firstOrNull { it.email.equals(request.accountEmail, ignoreCase = true) }
+            ?: return keepFailed(dir, request.to, "Account not found")
 
         val attachments = try {
-            val array = request.optJSONArray("attachments") ?: JSONArray()
-            (0 until array.length()).mapNotNull { index ->
-                val item = array.optJSONObject(index) ?: return@mapNotNull null
-                val name = item.optString("name").ifBlank { "attachment" }
-                val path = item.optString("path").takeIf { it.isNotBlank() }
-                val file = path?.let(::File)
-                if (file != null && !file.isFile) {
-                    throw IOException("Could not read $name")
+            request.attachments.map { attachment ->
+                if (attachment.file != null && !attachment.file.isFile) {
+                    throw IOException("Could not read ${attachment.name}")
                 }
                 JMapClient.Attachment(
-                    name = name,
-                    mimeType = item.optString("mimeType").ifBlank { "application/octet-stream" },
-                    size = item.optLong("size"),
+                    name = attachment.name,
+                    mimeType = attachment.mimeType,
+                    size = attachment.size,
                     data = ByteArray(0),
-                    existingBlobId = item.optString("existingBlobId").takeIf { it.isNotBlank() },
-                    file = file
+                    existingBlobId = attachment.blobId,
+                    file = attachment.file
                 )
             }
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t
-            return fail(stagingDir, t.message ?: "Could not read attachments")
+            return keepFailed(dir, request.to, t.message ?: "Could not read attachments")
         }
 
-        EmailSender.notifySending(applicationContext, to)
+        val attempt = OutboxStore.markAttempt(dir, OutboxState.SENDING, null)
+        EmailSender.notifySending(applicationContext, request.to, dir)
         val outcome = JMapClient(applicationContext)
-            .sendEmail(account, to, subject, body, "text/html", attachments, cc, bcc)
+            .sendEmail(account, request.to, request.subject, request.bodyHtml, "text/html",
+                attachments, request.cc, request.bcc)
+        val message = outcome.error?.takeIf { it.isNotBlank() } ?: "Failed to send email"
 
         if (outcome.success) {
-            oldDraftId?.let { draftId ->
+            request.oldDraftId?.let { draftId ->
                 runCatching { JMapClient(applicationContext).destroyEmail(account, draftId) }
             }
-            Log.i(TAG, "Outgoing email submitted")
-            EmailSender.notifyResult(applicationContext, true, to, null)
-            EmailSender.publish(EmailSender.Event.Sent(to, subject))
-        } else {
-            val message = outcome.error ?: "Failed to send email"
-            Log.w(TAG, "Outgoing email failed: $message")
-            EmailSender.notifyResult(applicationContext, false, to, message)
-            EmailSender.publish(EmailSender.Event.Failed(message))
+            Log.i(TAG, "Outgoing email submitted from outbox ${dir.name}")
+            OutboxStore.discard(dir)
+            EmailSender.notifySent(applicationContext, request.to, dir)
+            EmailSender.publish(EmailSender.Event.Sent(request.to, request.subject))
+            return Result.success()
         }
-        stagingDir.deleteRecursively()
+
+        Log.w(TAG, "Outgoing email failed in outbox ${dir.name}: ${outcome.failureKind}")
+        return when (outcome.failureKind) {
+            SendFailureKind.UNKNOWN -> {
+                // The server may have accepted the submission: never retry it blind.
+                OutboxStore.mark(dir, OutboxState.UNKNOWN, message)
+                EmailSender.notifyUnknown(applicationContext, request.to, dir)
+                EmailSender.publish(EmailSender.Event.Failed(message, dir.name))
+                Result.success()
+            }
+            SendFailureKind.PERMANENT -> {
+                OutboxStore.mark(dir, OutboxState.FAILED, message)
+                EmailSender.notifyFailed(applicationContext, request.to, dir, message, canRetry = true)
+                EmailSender.publish(EmailSender.Event.Failed(message, dir.name))
+                Result.success()
+            }
+            else -> {
+                if (attempt >= EmailSender.MAX_ATTEMPTS) {
+                    OutboxStore.mark(dir, OutboxState.FAILED, message)
+                    EmailSender.notifyFailed(applicationContext, request.to, dir, message, canRetry = true)
+                    EmailSender.publish(EmailSender.Event.Failed(message, dir.name))
+                    Result.success()
+                } else {
+                    OutboxStore.mark(dir, OutboxState.QUEUED, message)
+                    EmailSender.notifyRetrying(applicationContext, request.to, dir)
+                    Result.retry()
+                }
+            }
+        }
+    }
+
+    /** Nothing recoverable on disk: drop the entry and report it once. */
+    private fun discard(dir: File, message: String): Result {
+        Log.e(TAG, "$message (${dir.name})")
+        OutboxStore.discard(dir)
+        EmailSender.notifyFailed(applicationContext, "", null, message, canRetry = false)
+        EmailSender.publish(EmailSender.Event.Failed(message))
         return Result.success()
     }
 
-    private fun fail(stagingDir: File, message: String): Result {
-        Log.e(TAG, message)
-        EmailSender.notifyResult(applicationContext, false, "", message)
-        EmailSender.publish(EmailSender.Event.Failed(message))
-        stagingDir.deleteRecursively()
-        return Result.failure()
+    /** Keep the message so the user can sign in again / fix an attachment and retry. */
+    private fun keepFailed(dir: File, to: String, message: String): Result {
+        Log.e(TAG, "Outbox entry ${dir.name} kept: $message")
+        OutboxStore.mark(dir, OutboxState.FAILED, message)
+        EmailSender.notifyFailed(applicationContext, to, dir, message, canRetry = true)
+        EmailSender.publish(EmailSender.Event.Failed(message, dir.name))
+        return Result.success()
     }
 
     companion object {

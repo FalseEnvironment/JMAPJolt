@@ -112,6 +112,11 @@
             </intent-filter>
         </receiver>
 
+        <!-- Retry / Discard actions on a stuck outgoing message. Explicit intents only. -->
+        <receiver
+            android:name=".OutboxActionReceiver"
+            android:exported="false" />
+
         <activity
             android:name=".InboxWidgetConfigActivity"
             android:exported="false"

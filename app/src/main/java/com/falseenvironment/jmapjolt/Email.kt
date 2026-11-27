@@ -18,7 +18,9 @@ data class EmailAttachmentInfo(
     val blobId: String,
     val name: String,
     val mimeType: String,
-    val size: Long
+    val size: Long,
+    /** Staged copy of an outbox attachment reopened for editing; never persisted. */
+    val localFile: java.io.File? = null
 )
 
 data class DisplayEmail(

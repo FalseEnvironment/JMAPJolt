@@ -158,7 +158,14 @@ internal fun MainActivity.performSend() {
         OutgoingAttachment(att.name, att.mimeType, att.size, uri = att.uri)
     } + carriedAttachments.map { att ->
         // Already on the server (carried over from an edited draft): reuse the blob.
-        OutgoingAttachment(att.name, att.mimeType, att.size, existingBlobId = att.blobId)
+        // An outbox entry reopened for editing carries a local file instead.
+        OutgoingAttachment(
+            att.name,
+            att.mimeType,
+            att.size,
+            existingBlobId = att.blobId.takeIf { it.isNotBlank() },
+            file = att.localFile
+        )
     }
 
     val request = EmailSender.Request(
@@ -169,7 +176,8 @@ internal fun MainActivity.performSend() {
         subject = subject,
         bodyHtml = body,
         attachments = outgoingAttachments,
-        oldDraftId = editingDraftId
+        oldDraftId = editingDraftId,
+        replacesOutboxId = editingOutboxId
     )
 
     // Leave the compose screen at once. Staging, upload and submission run in the
@@ -242,6 +250,58 @@ internal fun MainActivity.openDraftForEdit(email: DisplayEmail) {
             ) else email
         )
     }
+}
+
+/**
+ * Reopens a message kept in the outbox in the composer. The entry is only discarded once
+ * the new attempt has staged its own copy (see [EmailSender.send]), so an app killed
+ * mid-edit still leaves the message recoverable.
+ */
+internal fun MainActivity.openOutboxEntry(id: String) {
+    val activity = this
+    lifecycleScope.launch {
+        val request = withContext(Dispatchers.IO) {
+            OutboxStore.entry(activity, id)?.let { OutboxStore.request(it) }
+        }
+        if (request == null) return@launch
+        @Suppress("DEPRECATION")
+        val preview = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N)
+            Html.fromHtml(request.bodyHtml, Html.FROM_HTML_MODE_LEGACY)
+        else
+            Html.fromHtml(request.bodyHtml)).toString().trim().take(140)
+        openDraftForEdit(
+            DisplayEmail(
+                id = "local-draft-outbox-$id",
+                subject = request.subject.ifBlank { "(No Subject)" },
+                from = request.accountEmail,
+                fromEmail = request.accountEmail,
+                preview = preview,
+                fullBody = request.bodyHtml,
+                seen = true,
+                receivedAt = System.currentTimeMillis(),
+                toEmail = request.to,
+                ccEmail = request.cc,
+                bccEmail = request.bcc,
+                attachments = request.attachments.map {
+                    EmailAttachmentInfo(
+                        it.blobId.orEmpty(), it.name, it.mimeType, it.size, localFile = it.file
+                    )
+                },
+                accountEmail = request.accountEmail
+            )
+        )
+        // A fake draft id must not reach destroyEmail; the outbox entry is what this send replaces.
+        editingDraftId = null
+        editingOutboxId = id
+    }
+}
+
+/** Consumes the "Edit" action of a send notification; true when it opened the outbox entry. */
+internal fun MainActivity.handleOutboxIntent(intent: android.content.Intent?): Boolean {
+    val id = intent?.getStringExtra(MainActivity.EXTRA_OUTBOX_ENTRY)?.takeIf { it.isNotBlank() } ?: return false
+    intent.removeExtra(MainActivity.EXTRA_OUTBOX_ENTRY)
+    openOutboxEntry(id)
+    return true
 }
 
 /** Picks the From account for a reply/forward, defaulting to the account that owns the email. */
@@ -425,6 +485,7 @@ private fun android.content.Intent.sharedStreamUris(): List<Uri> {
 
 internal fun MainActivity.showComposeView() {
     editingDraftId = null
+    editingOutboxId = null
     carriedAttachments.clear()
     clearPendingQuote()
     activeFormats.clear()
@@ -507,6 +568,7 @@ internal fun MainActivity.showComposeView() {
 
 internal fun MainActivity.hideCompose() {
     editingDraftId = null
+    editingOutboxId = null
     clearPendingQuote()
     composeContainer.visibility = View.GONE
     refreshBottomNav()

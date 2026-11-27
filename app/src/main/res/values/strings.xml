@@ -153,6 +153,14 @@
     <string name="send_sent_text">Your message to %1$s was sent</string>
     <string name="send_failed_title">Email not sent</string>
     <string name="send_failed_generic">The message could not be sent</string>
+    <string name="send_retrying_title">Email queued</string>
+    <string name="send_retrying_text">Could not reach the server for %1$s yet. It will retry automatically.</string>
+    <string name="send_unknown_title">Check Sent</string>
+    <string name="send_unknown_text">The server may have accepted your message to %1$s before the connection dropped. Check Sent before sending it again.</string>
+    <string name="send_action_retry">Retry</string>
+    <string name="send_action_edit">Edit</string>
+    <string name="send_action_discard">Discard</string>
+    <string name="send_outbox_stuck">%1$d email(s) not sent. Tap to review.</string>
     <string name="compose_sending">Sending email…</string>
     <string name="mailbox_refreshing">[%1$s] Refreshing mailbox…</string>
     <string name="settings_unifiedpush_disabled">UnifiedPush disabled.</string>

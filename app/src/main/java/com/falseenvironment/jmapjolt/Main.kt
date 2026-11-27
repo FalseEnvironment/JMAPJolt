@@ -77,7 +77,6 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.viewpager2.widget.ViewPager2
 import coil3.load
 import com.google.android.material.navigation.NavigationView
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
@@ -728,8 +727,17 @@ class MainActivity : AppCompatActivity() {
                 EmailSender.events.collect { event ->
                     when (event) {
                         is EmailSender.Event.Sent -> showThemedSnackbar(getString(R.string.send_sent_title))
-                        is EmailSender.Event.Failed ->
-                            showThemedSnackbar("${getString(R.string.send_failed_title)}: ${event.message}")
+                        is EmailSender.Event.Failed -> {
+                            val entryId = event.entryId
+                            if (entryId == null) {
+                                showThemedSnackbar("${getString(R.string.send_failed_title)}: ${event.message}")
+                            } else {
+                                showThemedSnackbar(
+                                    "${getString(R.string.send_failed_title)}: ${event.message}",
+                                    actionLabel = getString(R.string.send_action_edit)
+                                ) { openOutboxEntry(entryId) }
+                            }
+                        }
                     }
                 }
             }
@@ -747,12 +755,8 @@ class MainActivity : AppCompatActivity() {
                 ?.filter { it.name.startsWith("cache_") && it.name.endsWith(".json") }
                 ?.forEach { it.delete() }
             runCatching { AttachmentCache.purgeExpired(this@MainActivity) }
-            // Abandoned outbox folders: a send that never reached WorkManager (crash or
-            // force-stop) leaves copies behind. Keep recent ones in case a worker is
-            // still consuming them.
-            File(cacheDir, EmailSender.STAGING_ROOT).listFiles()
-                ?.filter { System.currentTimeMillis() - it.lastModified() > 24 * 60 * 60 * 1000L }
-                ?.forEach { it.deleteRecursively() }
+            // Outbox folders are durable now and owned by OutboxStore; nothing to sweep
+            // here. resumeOutbox() migrates leftovers from the cache and drops orphans.
         }
 
         // Warm the address book once so the email list can draw contact photos for known senders
@@ -942,6 +946,7 @@ class MainActivity : AppCompatActivity() {
         // over the draft opened from a mailto: link or a share-sheet attachment.
         handleMailtoIntent(intent)
         handleSendIntent(intent)
+        handleOutboxIntent(intent)
         emailInput.addTextChangedListener(simpleWatcher)
         passwordInput.addTextChangedListener(simpleWatcher)
         serverUrlInput.addTextChangedListener(simpleWatcher)
@@ -957,6 +962,7 @@ class MainActivity : AppCompatActivity() {
                 androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
         )
         startForegroundSse()
+        resumeOutbox()
         updateFormState()
         // Notification permission is only requested from the onboarding permission screen,
         // never automatically on launch.
@@ -1079,6 +1085,8 @@ class MainActivity : AppCompatActivity() {
 
     /** Id of the draft currently being edited, so it can be replaced (destroyed) on save/send. */
     internal var editingDraftId: String? = null
+    /** Outbox entry this compose screen is reworking; discarded once a new attempt stages. */
+    internal var editingOutboxId: String? = null
 
     /** Optimistic favorite state per email id, kept until the server sync reflects it. */
     internal val optimisticFavorite = mutableMapOf<String, Boolean>()
@@ -2254,6 +2262,41 @@ class MainActivity : AppCompatActivity() {
                 }
     }
 
+    /**
+     * Launch-time self-heal for the outgoing queue: migrate entries older builds kept in
+     * the cache, re-queue anything still waiting, and surface messages that need the user.
+     */
+    internal fun resumeOutbox() {
+        if (DemoInbox.isEnabled(this)) return
+        lifecycleScope.launch {
+            val entries = withContext(Dispatchers.IO) {
+                OutboxStore.migrateLegacy(this@MainActivity)
+                OutboxStore.sweepOrphans(this@MainActivity)
+                val all = OutboxStore.list(this@MainActivity)
+                // SENDING means a previous process died mid-attempt: it is not running now.
+                all.filter { it.state == OutboxState.QUEUED || it.state == OutboxState.SENDING }
+                    .forEach {
+                        if (it.state == OutboxState.SENDING) {
+                            OutboxStore.mark(it.dir, OutboxState.QUEUED)
+                        }
+                        EmailSender.enqueue(this@MainActivity, it.dir)
+                    }
+                all
+            }
+            val stuck = entries.filter {
+                it.state == OutboxState.FAILED || it.state == OutboxState.UNKNOWN
+            }
+            if (stuck.isEmpty()) return@launch
+            // With the account signed out the compose screen has no From to offer; the
+            // entries stay on disk and the prompt returns after the next sign-in.
+            if (connectedAccount == null) return@launch
+            showThemedSnackbar(
+                getString(R.string.send_outbox_stuck, stuck.size),
+                actionLabel = getString(R.string.send_action_edit)
+            ) { openOutboxEntry(stuck.first().id) }
+        }
+    }
+
     /** Cheap per-account Email state probe; a missing entry means the probe failed. */
     private suspend fun fetchEmailStates(
         accounts: List<JMapClient.ConnectedAccount>
@@ -2442,6 +2485,7 @@ class MainActivity : AppCompatActivity() {
         if (handleOAuthRedirect(intent)) return
         handleMailtoIntent(intent)
         handleSendIntent(intent)
+        handleOutboxIntent(intent)
         handleWidgetIntent(intent)
         handleCalendarIntent(intent)
         applyPendingCalendarIntent()
@@ -2502,6 +2546,8 @@ class MainActivity : AppCompatActivity() {
     companion object {
         internal const val TAG = "MainActivity"
         internal const val KEY_LAST_SELECTED_FOLDER = "last_selected_folder"
+        /** Outbox entry id the app was opened to rework (send notification "Edit"). */
+        internal const val EXTRA_OUTBOX_ENTRY = "outbox_entry"
         private const val KEY_WEBVIEW_CACHE_CLEARED = "webview_cache_cleared_v1"
         // Fallback poll cadence; each tick is only a cheap Email-state probe,
         // the full refetch runs just when the state actually moved.

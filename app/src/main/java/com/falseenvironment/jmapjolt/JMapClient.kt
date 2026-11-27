@@ -661,7 +661,12 @@ class JMapClient(private val context: Context) {
         val file: File? = null
     )
 
-    data class SendOutcome(val success: Boolean, val error: String? = null)
+    data class SendOutcome(
+        val success: Boolean,
+        val error: String? = null,
+        val failureKind: SendFailureKind =
+            if (success) SendFailureKind.NONE else SendFailureKind.PERMANENT
+    )
 
     suspend fun fetchMailboxes(connectedAccount: ConnectedAccount): List<MailboxInfo> = withContext(Dispatchers.IO) {
         val client = newClient(connectedAccount)
@@ -1173,6 +1178,9 @@ class JMapClient(private val context: Context) {
     ): SendOutcome = withContext(Dispatchers.IO) {
         val client = newClient(connectedAccount)
         client.use { jmapClient ->
+            // Tracked so a failure during the submission is not mistaken for a safe retry:
+            // the server may have accepted the message before the connection broke.
+            var phase = SendPhase.BEFORE_SUBMIT
             try {
                 val session = jmapClient.getSession().get(12, TimeUnit.SECONDS)
                 val accountId = session.getPrimaryAccount(MailAccountCapability::class.java)
@@ -1230,7 +1238,11 @@ class JMapClient(private val context: Context) {
                     )
                     if (blobId == null) {
                         Log.e(TAG, "sendEmail: could not upload '${att.name}'")
-                        return@withContext SendOutcome(false, "Could not upload ${att.name}")
+                        return@withContext SendOutcome(
+                            false,
+                            "Could not upload ${att.name}",
+                            SendFailureKind.RETRYABLE
+                        )
                     }
                     EmailBodyPart.builder()
                         .blobId(blobId)
@@ -1308,6 +1320,9 @@ class JMapClient(private val context: Context) {
                     .create(mapOf("sub1" to submission))
                     .build()
 
+                // Past this line the server may already have accepted the message: a
+                // failure from here on is ambiguous, never a safe automatic retry.
+                phase = SendPhase.SUBMITTING
                 val submitResponse = jmapClient.call(submitCall).get()
                     .getMain(SetEmailSubmissionMethodResponse::class.java)
                 if (submitResponse.created?.get("sub1") == null) {
@@ -1322,7 +1337,11 @@ class JMapClient(private val context: Context) {
                 SendOutcome(true)
             } catch (e: Exception) {
                 Log.e(TAG, "sendEmail failed", e)
-                SendOutcome(false, e.message?.takeIf { it.isNotBlank() } ?: "Network error")
+                SendOutcome(
+                    false,
+                    e.message?.takeIf { it.isNotBlank() } ?: "Network error",
+                    classifySendFailure(phase, AuthError.statusOf(e))
+                )
             }
         }
     }
