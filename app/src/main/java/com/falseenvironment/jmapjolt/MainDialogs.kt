@@ -360,8 +360,10 @@ internal fun MainActivity.showMoveLabelPicker(
                     // cached mailboxId only applies to same-account moves; cross-account
                     // moves must re-resolve the target mailbox by role on the email's own
                     // account (a foreign mailboxId would silently fail on the server).
-                    val accByIdForMove = emails.filter { it.id in ids }
+                    val movingEmails = emails.filter { it.id in ids }
+                    val accByIdForMove = movingEmails
                         .associate { it.id to (resolveAccountFor(it) ?: account) }
+                    val targetNavId = navIdForMailbox(mbox)
                     mode?.finish()
                     clearSelection()
                     onPicked?.invoke()
@@ -369,7 +371,10 @@ internal fun MainActivity.showMoveLabelPicker(
                     // Hold the move until the server confirms it. The destination is
                     // resolved to its nav id so the rows stay visible in the folder they
                     // were moved into, and hidden everywhere else.
-                    PendingMutations.markMoved(ids, navIdForMailbox(mbox))
+                    PendingMutations.markMoved(ids, targetNavId)
+                    // Update the loaded folder caches too, destination included: "Move to
+                    // Inbox" must show the message on the next switch, not after a sync.
+                    movingEmails.forEach { updateFolderCachesForMove(it, targetNavId) }
                     saveEmailCache()
                     showThemedSnackbar("Moved to ${folderDisplayName(mbox)}")
                     lifecycleScope.launch {

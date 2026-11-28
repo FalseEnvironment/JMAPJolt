@@ -427,11 +427,11 @@ class MainActivity : AppCompatActivity() {
     internal var prevUpdateFolder: Int = -1
     internal val folderCache = FolderCache()
     /**
-     * When each "account|folder" list was last confirmed against the server. Switching to
-     * a folder synced moments ago shows the cache instead of forcing another round trip;
-     * the poll picks up anything that changed while the folder was off screen.
+     * Folders ("account|folder") already confirmed against the server in this session.
+     * Switching to one of them shows the cache and lets the poll check for changes; a
+     * folder never opened since launch still fetches immediately.
      */
-    internal val folderSyncedAt = HashMap<String, Long>()
+    internal val syncedFolders = HashSet<String>()
     /**
      * Server summaries per "account|folder" for the folder currently in memory, so a delta
      * sync can rebuild the window without re-downloading summaries that did not change.
@@ -1769,39 +1769,26 @@ class MainActivity : AppCompatActivity() {
         // The server call runs in the background: keep the move authoritative until it
         // lands, otherwise a sync in flight re-adds the row to the folder it just left.
         PendingMutations.markMoved(email.id, targetNavId)
-        // Insert into target cache at top (if already loaded and not already present)
-        if (targetNavId == R.id.nav_archive || targetNavId == R.id.nav_trash) {
-            val current = folderCache[targetNavId]
-            if (current != null && current.none { it.id == email.id }) {
-                folderCache[targetNavId] = insertSortedByDate(current, email)
-            }
+
+        // Insert into the destination as soon as it is loaded, for every target: moving
+        // back to the Inbox must not wait for a fetch to show the message again.
+        val target = folderCache[targetNavId]
+        if (target != null && target.none { it.id == email.id }) {
+            folderCache[targetNavId] = insertSortedByDate(target, email)
         }
-        // Remove from inbox and archive on delete/trash
-        if (targetNavId == R.id.nav_trash) {
-            val archiveCurrent = folderCache[R.id.nav_archive]
-            if (archiveCurrent != null) {
-                folderCache[R.id.nav_archive] = archiveCurrent.filter { it.id != email.id }
-            }
-            val favCurrent = folderCache[R.id.nav_favourite]
-            if (favCurrent != null) {
-                folderCache[R.id.nav_favourite] = favCurrent.filter { it.id != email.id }
-            }
+
+        fun leave(folderId: Int) {
+            if (folderId == targetNavId) return
+            val current = folderCache[folderId] ?: return
+            folderCache[folderId] = current.filter { it.id != email.id }
         }
-        // Remove from inbox always
-        val inboxCurrent = folderCache[R.id.nav_inbox]
-        if (inboxCurrent != null) {
-            folderCache[R.id.nav_inbox] = inboxCurrent.filter { it.id != email.id }
-        }
-        // Spam: also remove from archive and favourite
-        if (targetNavId != R.id.nav_archive && targetNavId != R.id.nav_trash) {
-            val archiveCurrent = folderCache[R.id.nav_archive]
-            if (archiveCurrent != null) {
-                folderCache[R.id.nav_archive] = archiveCurrent.filter { it.id != email.id }
-            }
-            val favCurrent = folderCache[R.id.nav_favourite]
-            if (favCurrent != null) {
-                folderCache[R.id.nav_favourite] = favCurrent.filter { it.id != email.id }
-            }
+        leave(R.id.nav_inbox)
+        leave(R.id.nav_archive)
+        leave(R.id.nav_trash)
+        // Favourite is a flag view, not a folder: keep the row there when the message is
+        // only filed somewhere else (archive, inbox), drop it when it is trashed or spam.
+        if (targetNavId != R.id.nav_archive && targetNavId != R.id.nav_inbox) {
+            leave(R.id.nav_favourite)
         }
     }
 
@@ -2075,8 +2062,8 @@ class MainActivity : AppCompatActivity() {
                     // Exponential backoff for consecutive failures, so a rate-limited or
                     // flapping server is not hit again every 10 seconds.
                     var consecutiveFailures = 0
-                    // Consumed on the first pass: a folder switch onto a cache that was just
-                    // confirmed does not need an immediate round trip.
+                    // Consumed on the first pass: switching onto a folder already confirmed
+                    // this session does not need an immediate round trip.
                     var skipFreshPass = skipInitialRefresh
                     // Poll only while the screen is started. In the background the
                     // UnifiedPush distributor (or the SSE service) owns delivery, and this
@@ -2113,10 +2100,10 @@ class MainActivity : AppCompatActivity() {
                             if (skipFreshPass) {
                                 skipFreshPass = false
                                 if (folderCache[currentFolderId] != null &&
-                                                isFolderFresh(currentFolderId)) {
-                                    // The folder was confirmed moments ago: show what is on
-                                    // screen and let the next poll catch anything new, instead
-                                    // of forcing a fetch on every single folder switch.
+                                                isFolderSynced(currentFolderId)) {
+                                    // Already confirmed this session: show what is on screen
+                                    // and let the next poll catch anything new, instead of
+                                    // forcing a fetch on every single folder switch.
                                     reportFirstResult()
                                     delay(SYNC_POLL_INTERVAL_MS)
                                     continue
@@ -2429,22 +2416,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * "account|folder" identity for [folderSyncedAt]. The unified inbox merges accounts,
+     * "account|folder" identity for [syncedFolders]. The unified inbox merges accounts,
      * so it gets one key of its own.
      */
     internal fun folderSyncKey(folderId: Int): String =
             (if (folderId == R.id.nav_unified_inbox) "unified" else connectedAccount?.email.orEmpty()) +
                     "|" + folderId
 
-    /** Records that the list for [folderId] currently matches the server. */
+    /** Records that the list for [folderId] has been confirmed against the server. */
     internal fun markFolderSynced(folderId: Int) {
-        folderSyncedAt[folderSyncKey(folderId)] = android.os.SystemClock.elapsedRealtime()
+        syncedFolders.add(folderSyncKey(folderId))
     }
 
-    /** True when [folderId] was confirmed against the server less than [FOLDER_FRESH_MS] ago. */
-    internal fun isFolderFresh(folderId: Int): Boolean =
-            android.os.SystemClock.elapsedRealtime() -
-                    (folderSyncedAt[folderSyncKey(folderId)] ?: 0L) < FOLDER_FRESH_MS
+    /**
+     * True when [folderId] was confirmed at least once since launch. No age limit: the
+     * poll re-checks the list within one interval anyway, so an old confirmation only
+     * moves the fetch a few seconds later instead of blocking it.
+     */
+    internal fun isFolderSynced(folderId: Int): Boolean = folderSyncKey(folderId) in syncedFolders
 
     /** Cheap per-account Email state probe; a missing entry means the probe failed. */
     private suspend fun fetchEmailStates(
@@ -2701,8 +2690,6 @@ class MainActivity : AppCompatActivity() {
         // Fallback poll cadence; each tick is only a cheap Email-state probe,
         // the full refetch runs just when the state actually moved.
         private const val SYNC_POLL_INTERVAL_MS = 10_000L
-        // A folder switch onto a list confirmed more recently than this shows the cache.
-        internal const val FOLDER_FRESH_MS = 30_000L
         private const val SSE_REFRESH_DEBOUNCE_MS = 3_000L
         // A burst of swipes/stars lands within this window and produces one write.
         internal const val CACHE_SAVE_DEBOUNCE_MS = 500L

@@ -962,7 +962,9 @@ internal fun MainActivity.applyFolderFilterAndRefresh() {
         loadOfflineCache(selectedFolder)
     }
 
-    startPeriodicSync()
+    // A folder already confirmed this session is shown as-is: the poll below catches
+    // changes, so switching back and forth no longer forces a round trip each time.
+    startPeriodicSync(skipInitialRefresh = cached != null && isFolderSynced(selectedFolder))
 }
 
 internal fun MainActivity.cacheBucket(folderId: Int): String? {
