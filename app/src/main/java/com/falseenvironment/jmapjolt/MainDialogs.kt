@@ -113,9 +113,11 @@ internal fun MainActivity.showThemedConfirmDialog(
 ) {
     val dp = resources.displayMetrics.density
     val dialogBg = getDialogBackgroundColor()
-    val textColor = if (currentTheme == "light") "#212121".toColorInt() else Color.WHITE
-    val secondaryColor = if (currentTheme == "light") "#757575".toColorInt() else "#9E9E9E".toColorInt()
-    val confirmColor = if (isDangerous) "#EF5350".toColorInt() else currentAccentColor.toColorInt()
+    val textColor = tokens.textPrimary
+    val secondaryColor = tokens.textSecondary
+    val confirmColor =
+            if (isDangerous) tokens.destructive
+            else tokens.accentOnGround(currentAccentColor.toColorInt())
 
     val root = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -243,7 +245,7 @@ internal fun MainActivity.showLinkConfirmationDialog(url: String) {
     btnRow.addView(TextView(this).apply {
         text = "Open"
         typeRole(TextRole.Body)
-        setTextColor(accentInt)
+        setTextColor(tokens.accentOnGround(accentInt))
         setTypeface(null, android.graphics.Typeface.BOLD)
         setPadding((16 * dp).toInt(), (10 * dp).toInt(), (4 * dp).toInt(), (8 * dp).toInt())
         isClickable = true; isFocusable = true
@@ -281,8 +283,8 @@ internal fun MainActivity.showMoveLabelPicker(
     val account = connectedAccount ?: return
     val dp = resources.displayMetrics.density
     val bgColor = getDialogBackgroundColor()
-    val textColor = if (currentTheme == "light") "#212121".toColorInt() else Color.WHITE
-    val secondaryColor = if (currentTheme == "light") "#757575".toColorInt() else "#BDBDBD".toColorInt()
+    val textColor = tokens.textPrimary
+    val secondaryColor = tokens.textSecondary
     val accentInt = currentAccentColor.toColorInt()
 
     val outer = LinearLayout(this).apply {
@@ -404,7 +406,7 @@ internal fun MainActivity.showMoveLabelPicker(
         }
         row.addView(ImageView(this).apply {
             setImageResource(iconRes)
-            imageTintList = ColorStateList.valueOf(accentInt)
+            imageTintList = ColorStateList.valueOf(tokens.accentOnGround(accentInt))
             val sz = (20 * dp).toInt()
             layoutParams = LinearLayout.LayoutParams(sz, sz).also { it.marginEnd = (16 * dp).toInt() }
             scaleType = ImageView.ScaleType.FIT_CENTER

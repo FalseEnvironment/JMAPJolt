@@ -47,16 +47,8 @@ internal fun MainActivity.buildFormatToolbar() {
     formatToolbar.removeAllViews()
     formatButtons.clear()
     val dp = resources.displayMetrics.density
-    val iconTint = when (currentTheme) {
-        "light" -> "#555555".toColorInt()
-        "oled"  -> Color.WHITE
-        else    -> "#808080".toColorInt()
-    }
-    val dividerColor = when (currentTheme) {
-        "light" -> "#C8C8C8".toColorInt()
-        "oled"  -> "#333333".toColorInt()
-        else    -> "#3A3A3A".toColorInt()
-    }
+    val iconTint = tokens.textSecondary
+    val dividerColor = tokens.divider
 
     fun imgBtn(key: String, drawableRes: Int) {
         val v = ImageView(this).apply {
@@ -118,13 +110,8 @@ internal fun MainActivity.buildFormatToolbar() {
 }
 
 internal fun MainActivity.updateFormatButtonStates() {
-    val activeTint = ColorStateList.valueOf(currentAccentColor.toColorInt())
-    val inactiveColor = when (currentTheme) {
-        "light" -> "#555555".toColorInt()
-        "oled"  -> Color.WHITE
-        else    -> "#808080".toColorInt()
-    }
-    val inactiveTint = ColorStateList.valueOf(inactiveColor)
+    val activeTint = ColorStateList.valueOf(tokens.accentOnGround(currentAccentColor.toColorInt()))
+    val inactiveTint = ColorStateList.valueOf(tokens.textSecondary)
     for ((key, view) in formatButtons) {
         val on = when (key) {
             "bullet" -> composeListMode == 1
@@ -133,7 +120,7 @@ internal fun MainActivity.updateFormatButtonStates() {
         }
         when (view) {
             is ImageView -> view.imageTintList = if (on) activeTint else inactiveTint
-            is TextView  -> view.setTextColor(if (on) currentAccentColor.toColorInt() else inactiveColor)
+            is TextView  -> view.setTextColor(if (on) currentAccentColor.toColorInt() else tokens.textSecondary)
         }
     }
 }
@@ -322,8 +309,8 @@ internal fun MainActivity.applyActiveParagraphFormats() {
 internal fun MainActivity.showLinkDialog() {
     val dp = resources.displayMetrics.density
     val dialogBg = getDialogBackgroundColor()
-    val textColor = if (currentTheme == "light") "#212121".toColorInt() else Color.WHITE
-    val secondaryColor = if (currentTheme == "light") "#757575".toColorInt() else "#9E9E9E".toColorInt()
+    val textColor = tokens.textPrimary
+    val secondaryColor = tokens.textSecondary
     val accentColor = currentAccentColor.toColorInt()
 
     val root = LinearLayout(this).apply {

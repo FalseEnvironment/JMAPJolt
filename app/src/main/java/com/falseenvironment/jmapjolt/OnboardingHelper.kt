@@ -41,14 +41,8 @@ internal fun MainActivity.setupOnboardingPager() {
     val dp = resources.displayMetrics.density
     val accentInt = currentAccentColor.toColorInt()
     val bgColor = tokens.background
-    val textColor = when (currentTheme) {
-        "light" -> Color.parseColor("#1A1A1A")
-        else    -> Color.parseColor("#EBEBF0")
-    }
-    val subColor = when (currentTheme) {
-        "light" -> Color.parseColor("#636366")
-        else    -> Color.parseColor("#8E8E93")
-    }
+    val textColor = tokens.textPrimary
+    val subColor = tokens.textSecondary
 
     val pageViews = listOf(
         buildOnboardingWelcomePage(dp, bgColor, textColor, subColor),
@@ -68,7 +62,7 @@ internal fun MainActivity.setupOnboardingPager() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dotSize / 2f
-                setColor(if (i == 0) accentInt else Color.parseColor("#555555"))
+                setColor(if (i == 0) accentInt else tokens.textDisabled)
             }
             onboardingDots.addView(this)
         }
@@ -78,7 +72,7 @@ internal fun MainActivity.setupOnboardingPager() {
     fun updateDots(pos: Int) {
         if (pos == activeDot) return
         val accent = currentAccentColor.toColorInt()
-        val inactive = Color.parseColor("#555555")
+        val inactive = tokens.textDisabled
         dotViews.forEachIndexed { i, dot ->
             val from = dot.layoutParams.width
             val to = if (i == pos) dotPillWidth else dotSize
@@ -290,7 +284,7 @@ internal fun MainActivity.buildOnboardingFeaturesPage(dp: Float, bgColor: Int, t
                 it.marginEnd = (16 * dp).toInt()
             }
             setImageResource(f.icon)
-            imageTintList = ColorStateList.valueOf(accentInt)
+            imageTintList = ColorStateList.valueOf(tokens.accentOnGround(accentInt))
             scaleType = ImageView.ScaleType.FIT_CENTER
         })
         val texts = LinearLayout(this).apply {
@@ -320,8 +314,7 @@ internal fun MainActivity.buildOnboardingGetStartedPage(
     dp: Float, bgColor: Int, textColor: Int, subColor: Int
 ): LinearLayout {
     val accentInt = currentAccentColor.toColorInt()
-    val isLight = currentTheme == "light"
-    val rowBg = if (isLight) "#F0F0F0".toColorInt() else "#252525".toColorInt()
+    val rowBg = tokens.surfaceCard
 
     val page = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -375,7 +368,7 @@ internal fun MainActivity.buildOnboardingGetStartedPage(
         // Icon
         row.addView(ImageView(this).apply {
             setImageResource(iconRes)
-            imageTintList = ColorStateList.valueOf(accentInt)
+            imageTintList = ColorStateList.valueOf(tokens.accentOnGround(accentInt))
             val sz = (28 * dp).toInt()
             layoutParams = LinearLayout.LayoutParams(sz, sz).also { it.marginEnd = (14 * dp).toInt() }
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -405,11 +398,11 @@ internal fun MainActivity.buildOnboardingGetStartedPage(
         fun refreshBtn() {
             if (grantedCheck()) {
                 btn.text = "✓ Done"
-                btn.setTextColor("#757575".toColorInt())
+                btn.setTextColor(tokens.textSecondary)
                 btn.background = android.graphics.drawable.GradientDrawable().apply {
                     shape = android.graphics.drawable.GradientDrawable.RECTANGLE
                     cornerRadius = 20 * dp
-                    setColor(if (isLight) "#E0E0E0".toColorInt() else "#333333".toColorInt())
+                    setColor(tokens.surfaceVariant)
                 }
                 btn.setOnClickListener(null)
             } else {
@@ -443,7 +436,7 @@ internal fun MainActivity.buildOnboardingGetStartedPage(
     }
 
     // Required section
-    page.addView(sectionLabel("REQUIRED", if (isLight) "#D32F2F".toColorInt() else "#EF5350".toColorInt()))
+    page.addView(sectionLabel("REQUIRED", tokens.destructive))
 
     page.addView(permRow(
         iconRes = R.drawable.ic_notifications_bell,
@@ -558,8 +551,8 @@ internal fun MainActivity.buildOnboardingGetStartedPage(
 internal fun MainActivity.showPermissionSkipWarning(onSkip: () -> Unit) {
     val dp = resources.displayMetrics.density
     val bgColor = getDialogBackgroundColor()
-    val textColor = if (currentTheme == "light") "#212121".toColorInt() else android.graphics.Color.WHITE
-    val subColor = if (currentTheme == "light") "#757575".toColorInt() else "#BDBDBD".toColorInt()
+    val textColor = tokens.textPrimary
+    val subColor = tokens.textSecondary
     val accentInt = currentAccentColor.toColorInt()
 
     val view = LinearLayout(this).apply {
@@ -608,7 +601,7 @@ internal fun MainActivity.showPermissionSkipWarning(onSkip: () -> Unit) {
     btnRow.addView(TextView(this).apply {
         text = "Skip anyway"
         textSize = 14f; typeface = Typeface.DEFAULT_BOLD
-        setTextColor("#F44336".toColorInt())
+        setTextColor(tokens.destructive)
         setPadding((16 * dp).toInt(), (10 * dp).toInt(), (16 * dp).toInt(), (10 * dp).toInt())
         setOnClickListener { dialog?.dismiss(); onSkip() }
     })

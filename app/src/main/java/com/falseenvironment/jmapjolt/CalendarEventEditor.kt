@@ -116,7 +116,7 @@ object CalendarEventEditor {
         val endDateBtn = Button(context)
         val endTimeBtn = Button(context)
         listOf(startDateBtn, startTimeBtn, endDateBtn, endTimeBtn).forEach {
-            it.setTextColor(palette.accent)
+            it.setTextColor(palette.accentText)
             it.setBackgroundColor(Color.TRANSPARENT)
             it.gravity = Gravity.START or Gravity.CENTER_VERTICAL
             it.isAllCaps = false
@@ -225,7 +225,7 @@ object CalendarEventEditor {
                 cornerRadius = dp(8).toFloat()
                 setColor(palette.surface)
             })
-            sp.background?.setColorFilter(palette.accent, PorterDuff.Mode.SRC_IN)
+            sp.background?.setColorFilter(palette.accentText, PorterDuff.Mode.SRC_IN)
             return sp
         }
 
@@ -371,12 +371,12 @@ object CalendarEventEditor {
         }
 
         if (existing != null) {
-            btnRow.addView(textButton("Delete", Color.parseColor("#E5484D"), false) {
+            btnRow.addView(textButton("Delete", palette.destructive, false) {
                 onDelete(existing); dialog.dismiss()
             })
         }
         btnRow.addView(textButton("Cancel", palette.secondaryText, false) { dialog.dismiss() })
-        btnRow.addView(textButton("Save", palette.accent, true) { commit() })
+        btnRow.addView(textButton("Save", palette.accentText, true) { commit() })
 
         dialog.show()
         dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))

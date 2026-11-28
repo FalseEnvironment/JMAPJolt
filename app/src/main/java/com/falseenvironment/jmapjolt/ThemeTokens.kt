@@ -29,6 +29,10 @@ internal data class ThemeTokens(
     val textSecondary: Int,
     // Third text level: timestamps and previews of read mail, idle icons.
     val textMuted: Int,
+    /** Disabled labels and inactive indicators: dimmer than [textMuted] on every theme. */
+    val textDisabled: Int,
+    /** Destructive actions (delete): readable against this theme's ground. */
+    val destructive: Int,
     // Hairline separators between rows.
     val divider: Int,
     // Outlined text field box fill / idle stroke / idle floating label / input text.
@@ -59,6 +63,8 @@ private fun tokens(
     textPrimary: String,
     textSecondary: String,
     textMuted: String,
+    textDisabled: String,
+    destructive: String,
     divider: String,
     inputBox: String,
     inputStroke: String,
@@ -77,6 +83,8 @@ private fun tokens(
     textPrimary = textPrimary.toColorInt(),
     textSecondary = textSecondary.toColorInt(),
     textMuted = textMuted.toColorInt(),
+    textDisabled = textDisabled.toColorInt(),
+    destructive = destructive.toColorInt(),
     divider = divider.toColorInt(),
     inputBox = inputBox.toColorInt(),
     inputStroke = inputStroke.toColorInt(),
@@ -96,6 +104,7 @@ internal val THEME_TOKENS: Map<String, ThemeTokens> = mapOf(
         background = "#141416", surface = "#1C1C1F", surfaceVariant = "#101012",
         surfaceCard = "#232327", surfaceDialog = "#1F1F23", surfaceSnackbar = "#2C2C31",
         textPrimary = "#EDEDF0", textSecondary = "#A0A0A8", textMuted = "#6E6E77",
+        textDisabled = "#5F5F67", destructive = "#E5484D",
         divider = "#2A2A2F",
         inputBox = "#1C1C1F", inputStroke = "#3A3A41", inputLabel = "#A8A8B0",
         inputText = "#FFFFFF",
@@ -105,6 +114,7 @@ internal val THEME_TOKENS: Map<String, ThemeTokens> = mapOf(
         background = "#FFFFFF", surface = "#F7F7F8", surfaceVariant = "#EEEEF1",
         surfaceCard = "#F1F1F4", surfaceDialog = "#FFFFFF", surfaceSnackbar = "#FFFFFF",
         textPrimary = "#18181B", textSecondary = "#5E5E66", textMuted = "#8E8E96",
+        textDisabled = "#B4B4BC", destructive = "#C62828",
         divider = "#E5E5EA",
         inputBox = "#FFFFFF", inputStroke = "#D2D2D8", inputLabel = "#8A8A90",
         inputText = "#18181B",
@@ -114,6 +124,7 @@ internal val THEME_TOKENS: Map<String, ThemeTokens> = mapOf(
         background = "#000000", surface = "#0C0C0E", surfaceVariant = "#000000",
         surfaceCard = "#151518", surfaceDialog = "#111113", surfaceSnackbar = "#1C1C1F",
         textPrimary = "#EDEDF0", textSecondary = "#9A9AA2", textMuted = "#66666E",
+        textDisabled = "#55555C", destructive = "#E5484D",
         divider = "#1E1E22",
         inputBox = "#111113", inputStroke = "#3A3A41", inputLabel = "#A8A8B0",
         inputText = "#FFFFFF",
@@ -123,12 +134,38 @@ internal val THEME_TOKENS: Map<String, ThemeTokens> = mapOf(
         background = "#120C1C", surface = "#1A1328", surfaceVariant = "#0C0814",
         surfaceCard = "#231A35", surfaceDialog = "#1A1328", surfaceSnackbar = "#2A2040",
         textPrimary = "#EEEAF4", textSecondary = "#A89CBE", textMuted = "#74698A",
+        textDisabled = "#5E5473", destructive = "#E5484D",
         divider = "#2B2140",
         inputBox = "#1A1328", inputStroke = "#3F3456", inputLabel = "#B0A6C2",
         inputText = "#FFFFFF",
         skeletonBase = "#231A35", skeletonShine = "#2F2446", isDark = true,
     ),
 )
+
+/** Accent used when no preference is stored (installs predating the accent setting). */
+internal const val DEFAULT_ACCENT_HEX = "#3D8BFD"
+
+/** Default colour of a folder/label before the user picks one; stored data, not theming. */
+internal const val DEFAULT_FOLDER_COLOR_HEX = "#8A8A8A"
+
+// Refined accents: same hue families as before, shifted to brighter, slightly
+// desaturated tones that read well on dark and light surfaces.
+internal val ACCENT_COLORS = listOf(
+    "#3D8BFD", "#3FA65C", "#9C5BD1",
+    "#E8593C", "#0FA3B1", "#D84A7F", "#F2A33C"
+)
+
+// Old palette -> refined palette, for migrating saved preferences.
+internal val LEGACY_ACCENT_MAP = mapOf(
+    "#1976D2" to "#3D8BFD", "#2E7D32" to "#3FA65C", "#7B1FA2" to "#9C5BD1",
+    "#D84315" to "#E8593C", "#00838F" to "#0FA3B1", "#AD1457" to "#D84A7F",
+    "#F57F17" to "#F2A33C"
+)
+
+// Swipe action panels: solid fills with a white icon, independent of the theme ground.
+internal const val ACTION_DELETE_HEX = "#D32F2F"
+internal const val ACTION_ARCHIVE_HEX = "#388E3C"
+internal const val ACTION_SPAM_HEX = "#F57C00"
 
 /** [base] moved towards [other] by [ratio] (0 = base, 1 = other), per RGB channel. */
 internal fun blendColors(base: Int, other: Int, ratio: Float): Int {
@@ -154,10 +191,13 @@ internal fun ThemeTokens.accentContainer(accent: Int): Int =
 
 /**
  * Accent used as text or icon colour on the theme ground. Dark themes lift it towards
- * white so a deep accent (navy, dark purple) keeps contrast on a near-black background.
+ * white so a deep accent (navy, dark purple) keeps contrast on a near-black background;
+ * the light theme deepens it towards the primary text colour, because a bright accent
+ * (yellow, light blue) on white otherwise falls below the 4.5:1 text ratio.
  */
 internal fun ThemeTokens.accentOnGround(accent: Int): Int =
-    if (isDark) blendColors(accent, textPrimary, 0.25f) else accent
+    if (isDark) blendColors(accent, textPrimary, 0.25f)
+    else blendColors(accent, textPrimary, 0.40f)
 
 // Tokens of the theme currently selected in Settings.
 internal val MainActivity.tokens: ThemeTokens

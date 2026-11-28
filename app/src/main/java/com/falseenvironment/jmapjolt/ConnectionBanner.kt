@@ -271,7 +271,7 @@ internal fun MainActivity.showConnectionLogDialog() {
     val close = TextView(this).apply {
         text = getString(R.string.connection_details_close)
         textSize = 14f
-        setTextColor(currentAccentColor.toColorInt())
+        setTextColor(tokens.accentOnGround(currentAccentColor.toColorInt()))
         typeface = Typeface.DEFAULT_BOLD
         gravity = Gravity.END
         setPadding((20 * dp).toInt(), (10 * dp).toInt(), (20 * dp).toInt(), (12 * dp).toInt())

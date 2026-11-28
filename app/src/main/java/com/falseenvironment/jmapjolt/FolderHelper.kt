@@ -52,7 +52,7 @@ internal fun MainActivity.folderMetaForAccount(accountEmail: String): List<Folde
             list.add(FolderMeta(
                 id,
                 o.optString("displayName", "").takeIf { it.isNotBlank() },
-                o.optString("color", "#8A8A8A")
+                o.optString("color", DEFAULT_FOLDER_COLOR_HEX)
             ))
         }
     } catch (e: Exception) {
@@ -101,9 +101,9 @@ internal fun MainActivity.folderIconColor(mailboxId: String, defaultTint: Int): 
 internal fun MainActivity.showFolderEditorDialog() {
     val dp = resources.displayMetrics.density
     val bgColor = getDialogBackgroundColor()
-    val textColor = if (currentTheme == "light") "#212121".toColorInt() else Color.WHITE
-    val secondaryColor = if (currentTheme == "light") "#757575".toColorInt() else "#BDBDBD".toColorInt()
-    val disabledColor = if (currentTheme == "light") "#CCCCCC".toColorInt() else "#555555".toColorInt()
+    val textColor = tokens.textPrimary
+    val secondaryColor = tokens.textSecondary
+    val disabledColor = tokens.textDisabled
     val accentInt = currentAccentColor.toColorInt()
 
     val outer = LinearLayout(this).apply {
@@ -163,7 +163,7 @@ internal fun MainActivity.showFolderEditorDialog() {
             })
         }
         folders.forEachIndexed { index, mbox ->
-            val meta = folderMetaFor(mbox.id) ?: FolderMeta(mbox.id, null, "#8A8A8A").also { folderMeta.add(it) }
+            val meta = folderMetaFor(mbox.id) ?: FolderMeta(mbox.id, null, DEFAULT_FOLDER_COLOR_HEX).also { folderMeta.add(it) }
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -223,7 +223,7 @@ internal fun MainActivity.showFolderEditorDialog() {
             row.addView(iconBtn(R.drawable.ic_lucide_pencil, accentInt) {
                 showEditFolderDialog(mbox, meta) { rebuildRows() }
             })
-            row.addView(iconBtn(R.drawable.ic_lucide_trash, "#D32F2F".toColorInt()) {
+            row.addView(iconBtn(R.drawable.ic_lucide_trash, tokens.destructive) {
                 showThemedConfirmDialog(
                     title = "Delete folder",
                     message = "Delete \"${folderDisplayName(mbox)}\"? Emails inside will also be deleted.",
@@ -276,7 +276,7 @@ internal fun MainActivity.showFolderEditorDialog() {
         }
         createRow.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_lucide_plus)
-            imageTintList = ColorStateList.valueOf(accentInt)
+            imageTintList = ColorStateList.valueOf(tokens.accentOnGround(accentInt))
             val sz = (20 * dp).toInt()
             layoutParams = LinearLayout.LayoutParams(sz, sz).also { it.marginEnd = (16 * dp).toInt() }
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -284,7 +284,7 @@ internal fun MainActivity.showFolderEditorDialog() {
         createRow.addView(TextView(this).apply {
             text = "Create new folder"
             textSize = 15f
-            setTextColor(accentInt)
+            setTextColor(tokens.accentOnGround(accentInt))
             typeface = Typeface.DEFAULT_BOLD
         })
         list.addView(createRow)
@@ -302,8 +302,8 @@ internal fun MainActivity.showFolderEditorDialog() {
 /** Name + color prompt that provisions a new user folder (mailbox) on the server. */
 internal fun MainActivity.showCreateFolderDialog(onCreated: () -> Unit) {
     val dp = resources.displayMetrics.density
-    val textColor = if (currentTheme == "light") "#212121".toColorInt() else Color.WHITE
-    val hintColor = if (currentTheme == "light") "#9E9E9E".toColorInt() else "#616161".toColorInt()
+    val textColor = tokens.textPrimary
+    val hintColor = tokens.textMuted
     val pendingHsv = floatArrayOf(210f, 0.75f, 0.95f)
 
     val nameInput = EditText(this).apply {
@@ -370,12 +370,12 @@ internal fun MainActivity.showEditFolderDialog(
     onSaved: () -> Unit
 ) {
     val dp = resources.displayMetrics.density
-    val textColor = if (currentTheme == "light") "#212121".toColorInt() else Color.WHITE
-    val hintColor = if (currentTheme == "light") "#9E9E9E".toColorInt() else "#616161".toColorInt()
+    val textColor = tokens.textPrimary
+    val hintColor = tokens.textMuted
 
     val pendingHsv = FloatArray(3).also { hsv ->
         Color.colorToHSV(
-            runCatching { meta.colorHex.toColorInt() }.getOrDefault("#8A8A8A".toColorInt()),
+            runCatching { meta.colorHex.toColorInt() }.getOrDefault(DEFAULT_FOLDER_COLOR_HEX.toColorInt()),
             hsv
         )
     }

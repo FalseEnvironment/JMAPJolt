@@ -138,7 +138,7 @@ internal fun MainActivity.setupEmailDetailView() {
     detailHeaderRow = headerWrap
     detailFrom =
             TextView(this).apply {
-                setTextColor("#FFFFFF".toColorInt())
+                setTextColor(tokens.textPrimary)
                 typeRole(TextRole.Body)
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 maxLines = 1
@@ -234,14 +234,14 @@ internal fun MainActivity.setupEmailDetailView() {
     // reply and overflow pinned at the right.
     detailDate = TextView(this).apply {
         typeRole(TextRole.Xs)
-        setTextColor("#9E9E9E".toColorInt())
+        setTextColor(tokens.textMuted)
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).also { it.marginStart = (8 * dp).toInt() }
     }
     detailToText = TextView(this).apply {
         typeRole(TextRole.Xs)
-        setTextColor("#9E9E9E".toColorInt())
+        setTextColor(tokens.textMuted)
         maxLines = 1
         ellipsize = android.text.TextUtils.TruncateAt.END
         setOnClickListener { showDetailAddressDialog() }
@@ -540,7 +540,7 @@ internal fun MainActivity.updateDetailLabelIcon() {
     val owned = ownsEmail(email)
     // Not owned: labels are read-only. Show a single gray tag as a disabled
     // affordance (tapping routes through the guarded picker → "switch account").
-    val grayTint = if (currentTheme == "light") "#BDBDBD".toColorInt() else "#616161".toColorInt()
+    val grayTint = tokens.textMuted
     if (rowLabels.isEmpty() && owned) {
         detailLabelRowView.visibility = View.GONE
         return
@@ -566,8 +566,7 @@ internal fun MainActivity.updateDetailLabelIcon() {
     }
     (detailLabelRowView.getChildAt(3) as TextView).apply {
         visibility = if (rowLabels.size > 3) View.VISIBLE else View.GONE
-        val isLight = currentTheme == "light"
-        setTextColor(if (isLight) "#757575".toColorInt() else "#9E9E9E".toColorInt())
+        setTextColor(tokens.textSecondary)
     }
 }
 
@@ -608,8 +607,8 @@ internal fun MainActivity.syncDetailHeaderHeight() {
 internal fun MainActivity.showDetailAddressDialog() {
     val email = currentDetailEmail ?: return
     val dp = resources.displayMetrics.density
-    val textColor = if (currentTheme == "light") "#212121".toColorInt() else Color.WHITE
-    val subColor = if (currentTheme == "light") "#757575".toColorInt() else "#BDBDBD".toColorInt()
+    val textColor = tokens.textPrimary
+    val subColor = tokens.textSecondary
 
     val card = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL

@@ -591,10 +591,10 @@ internal fun MainActivity.attachMailSwipe() {
                     if (cappedDX != 0f) {
                         val action = if (cappedDX > 0) getRightSwipeAction() else getLeftSwipeAction()
                         val (colorRes, iconRes) = when (action) {
-                            MainActivity.SwipeAction.DELETE -> Pair("#D32F2F".toColorInt(), R.drawable.ic_lucide_trash)
-                            MainActivity.SwipeAction.ARCHIVE -> Pair("#388E3C".toColorInt(), R.drawable.ic_lucide_archive)
-                            MainActivity.SwipeAction.MARK_READ -> Pair("#3D8BFD".toColorInt(), R.drawable.ic_lucide_eye)
-                            MainActivity.SwipeAction.MARK_SPAM -> Pair("#F57C00".toColorInt(), R.drawable.ic_lucide_ban)
+                            MainActivity.SwipeAction.DELETE -> Pair(ACTION_DELETE_HEX.toColorInt(), R.drawable.ic_lucide_trash)
+                            MainActivity.SwipeAction.ARCHIVE -> Pair(ACTION_ARCHIVE_HEX.toColorInt(), R.drawable.ic_lucide_archive)
+                            MainActivity.SwipeAction.MARK_READ -> Pair(currentAccentColor.toColorInt(), R.drawable.ic_lucide_eye)
+                            MainActivity.SwipeAction.MARK_SPAM -> Pair(ACTION_SPAM_HEX.toColorInt(), R.drawable.ic_lucide_ban)
                         }
                         paint.color = colorRes
 

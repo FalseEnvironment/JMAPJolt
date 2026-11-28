@@ -426,11 +426,7 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
             } else if (loadFavicons && normalizedDomain.isNotEmpty()) {
                 // Offset from the theme background so dark favicons stay visible on dark themes
                 // (and light favicons on the light theme).
-                val neutralBg = when (activity.currentTheme) {
-                    "light" -> "#E8E8E8".toColorInt()
-                    "oled"  -> "#212121".toColorInt()
-                    else    -> "#383838".toColorInt()
-                }
+                val neutralBg = activity.tokens.surfaceCard
                 bg.setColor(neutralBg)
                 // Full-bleed: the favicon fills the whole circle, no inset ring.
                 holder.avatarImage.setPadding(0, 0, 0, 0)
@@ -499,7 +495,7 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
         if (isHead) {
             val key = item.threadKey
             holder.chevron.visibility = android.view.View.VISIBLE
-            holder.chevron.setTextColor(accentColor)
+            holder.chevron.setTextColor(activity.tokens.accentOnGround(accentColor))
             holder.chevron.rotation = if (activity.isThreadExpanded(key)) 90f else 0f
             holder.chevron.setOnClickListener { activity.toggleThread(key) }
             // Conversation pill near the subject: count + chat icon, accent themed.
@@ -510,7 +506,7 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
                 setColor((accentColor and 0x00FFFFFF) or 0x33000000)
             }
             holder.threadPillText.text = item.threadCount.toString()
-            holder.threadPillText.setTextColor(accentColor)
+            holder.threadPillText.setTextColor(activity.tokens.accentOnGround(accentColor))
             (holder.threadPill.getChildAt(1) as? ImageView)
                 ?.imageTintList = ColorStateList.valueOf(accentColor)
         } else {
@@ -718,7 +714,7 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
         holder.dateText.text = ""
         holder.title.text = activity.getString(R.string.thread_more_messages, item.threadHiddenCount)
         holder.title.setTypeface(null, Typeface.BOLD)
-        holder.title.setTextColor(accent)
+        holder.title.setTextColor(activity.tokens.accentOnGround(accent))
         holder.itemView.setOnLongClickListener(null)
         holder.itemView.setOnClickListener { activity.showMoreThread(item.threadKey) }
     }

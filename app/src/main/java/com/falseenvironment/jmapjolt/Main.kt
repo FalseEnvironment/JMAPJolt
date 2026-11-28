@@ -371,7 +371,7 @@ class MainActivity : AppCompatActivity() {
 
     internal lateinit var accentColorPreview: View
     internal lateinit var accentColorRow: LinearLayout
-    internal var currentAccentColor: String = "#3D8BFD"
+    internal var currentAccentColor: String = DEFAULT_ACCENT_HEX
 
     /** User labels (ordered) + drawer menu ids assigned to each label keyword. */
     internal val labels = mutableListOf<EmailLabel>()
@@ -2736,19 +2736,6 @@ class MainActivity : AppCompatActivity() {
         internal const val KEY_LAST_SYNC_APP_VERSION = "last_sync_app_version"
         internal const val KEY_ACCENT_COLOR = "accent_color"
         internal const val KEY_LABELS_JSON = "labels_json"
-        // Refined accents: same hue families as before, shifted to brighter,
-        // slightly desaturated tones that read well on dark and light surfaces.
-        val ACCENT_COLORS = listOf(
-            "#3D8BFD", "#3FA65C", "#9C5BD1",
-            "#E8593C", "#0FA3B1", "#D84A7F", "#F2A33C"
-        )
-
-        // Old palette -> refined palette, for migrating saved preferences.
-        val LEGACY_ACCENT_MAP = mapOf(
-            "#1976D2" to "#3D8BFD", "#2E7D32" to "#3FA65C", "#7B1FA2" to "#9C5BD1",
-            "#D84315" to "#E8593C", "#00838F" to "#0FA3B1", "#AD1457" to "#D84A7F",
-            "#F57F17" to "#F2A33C"
-        )
     }
 
 }

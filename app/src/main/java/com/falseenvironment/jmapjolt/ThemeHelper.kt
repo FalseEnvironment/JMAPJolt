@@ -26,9 +26,9 @@ import androidx.core.widget.CompoundButtonCompat
 internal fun MainActivity.loadThemePreference() {
     val prefs = getSharedPreferences(MainActivity.PREFS_NAME, android.content.Context.MODE_PRIVATE)
     currentTheme = prefs.getString("app_theme", "gray") ?: "gray"
-    val storedAccent = prefs.getString(MainActivity.KEY_ACCENT_COLOR, "#3D8BFD") ?: "#3D8BFD"
+    val storedAccent = prefs.getString(MainActivity.KEY_ACCENT_COLOR, DEFAULT_ACCENT_HEX) ?: DEFAULT_ACCENT_HEX
     // Migrate accents saved with the pre-refinement palette to their new tones.
-    currentAccentColor = MainActivity.LEGACY_ACCENT_MAP[storedAccent.uppercase()] ?: storedAccent
+    currentAccentColor = LEGACY_ACCENT_MAP[storedAccent.uppercase()] ?: storedAccent
     themeIdx = when (currentTheme) {
         "light"  -> 1
         "oled"   -> 2
@@ -138,8 +138,8 @@ internal fun MainActivity.applyTheme() {
     ).forEach { it.background = cardDrawable() }
     settingsDetailPage.setBackgroundColor(bgInt)
 
-    // Tint settings chevrons and info row icons with accent color
-    val accentTint = ColorStateList.valueOf(currentAccentColor.toColorInt())
+    // Tint settings chevrons and info row icons with the on-ground accent
+    val accentTint = ColorStateList.valueOf(tokens.accentOnGround(currentAccentColor.toColorInt()))
     settingsAccountAddRow.compoundDrawableTintList = accentTint
     // The pencil affordance on the profile row follows the accent like other chevrons.
     findViewById<ImageView>(R.id.settingsAccountEditIcon)?.imageTintList = accentTint
@@ -331,12 +331,12 @@ internal fun MainActivity.applyAccentColor() {
         }
     }
     // Primary accent buttons (settings test, login, onboarding)
-    styleAccentButton(loginButton, forceColor = "#3D8BFD".toColorInt())
+    styleAccentButton(loginButton, forceColor = DEFAULT_ACCENT_HEX.toColorInt())
     onboardingNextFab.backgroundTintList = ColorStateList.valueOf(accentInt)
     onboardingNextFab.imageTintList = ColorStateList.valueOf(onAccent)
     fabCompose.imageTintList = ColorStateList.valueOf(t.accentOnGround(accentInt))
-    composeSendButton.imageTintList = ColorStateList.valueOf(accentInt)
-    composeAttachButton.imageTintList = ColorStateList.valueOf(accentInt)
+    composeSendButton.imageTintList = ColorStateList.valueOf(tokens.accentOnGround(accentInt))
+    composeAttachButton.imageTintList = ColorStateList.valueOf(tokens.accentOnGround(accentInt))
     val quoteTint = ColorStateList.valueOf(tokens.textSecondary)
     quoteIndicatorRemove.imageTintList = quoteTint
     updateAccentColorPreview()
@@ -426,7 +426,7 @@ internal fun MainActivity.showAccentColorDialog() {
     // Parse current accent into HSV; ensure vibrant defaults
     val pendingHsv = FloatArray(3).also { hsv ->
         Color.colorToHSV(
-            runCatching { currentAccentColor.toColorInt() }.getOrDefault("#3D8BFD".toColorInt()),
+            runCatching { currentAccentColor.toColorInt() }.getOrDefault(DEFAULT_ACCENT_HEX.toColorInt()),
             hsv
         )
         if (hsv[1] < 0.4f) hsv[1] = 0.85f

@@ -100,9 +100,9 @@ internal fun MainActivity.showAddAccountDialog() {
     val dp = resources.displayMetrics.density
     val dialogBg = getDialogBackgroundColor()
     val accentInt = currentAccentColor.toColorInt()
-    val textColor = if (currentTheme == "light") "#212121".toColorInt() else Color.WHITE
-    val hintColor = if (currentTheme == "light") "#9E9E9E".toColorInt() else "#616161".toColorInt()
-    val secondaryColor = if (currentTheme == "light") "#757575".toColorInt() else "#9E9E9E".toColorInt()
+    val textColor = tokens.textPrimary
+    val hintColor = tokens.textMuted
+    val secondaryColor = tokens.textSecondary
 
     val view = layoutInflater.inflate(R.layout.dialog_add_account, null)
     val dialogEmail = view.findViewById<EditText>(R.id.dialogEmailInput)
@@ -150,7 +150,7 @@ internal fun MainActivity.showAddAccountDialog() {
     val loginBtn = TextView(this).apply {
         text = getString(R.string.login_button)
         typeRole(TextRole.Body)
-        setTextColor(accentInt)
+        setTextColor(tokens.accentOnGround(accentInt))
         setTypeface(null, android.graphics.Typeface.BOLD)
         setPadding((16 * dp).toInt(), (10 * dp).toInt(), (4 * dp).toInt(), (10 * dp).toInt())
         isClickable = true; isFocusable = true
@@ -160,7 +160,7 @@ internal fun MainActivity.showAddAccountDialog() {
     val oauthBtn = TextView(this).apply {
         text = getString(R.string.login_oauth_button_short)
         typeRole(TextRole.Body)
-        setTextColor(accentInt)
+        setTextColor(tokens.accentOnGround(accentInt))
         setPadding((16 * dp).toInt(), (10 * dp).toInt(), (4 * dp).toInt(), (10 * dp).toInt())
         isClickable = true; isFocusable = true
     }
@@ -352,7 +352,7 @@ internal fun MainActivity.showThemedSnackbar(
     if (hasAction) {
         pill.addView(TextView(this).apply {
             text = actionLabel
-            setTextColor(accent)
+            setTextColor(tokens.accentOnGround(accent))
             typeRole(TextRole.Body)
             typeface = Typeface.DEFAULT_BOLD
             isClickable = true
@@ -481,7 +481,7 @@ private fun MainActivity.drawerEditPencilView(): ImageView =
         val dp = resources.displayMetrics.density
         val p = (8 * dp).toInt()
         setImageResource(R.drawable.ic_lucide_pencil)
-        imageTintList = ColorStateList.valueOf(currentAccentColor.toColorInt())
+        imageTintList = ColorStateList.valueOf(tokens.accentOnGround(currentAccentColor.toColorInt()))
         scaleType = ImageView.ScaleType.FIT_CENTER
         setPadding(p, p, p, p)
         isClickable = true
@@ -547,7 +547,7 @@ private fun MainActivity.openDrawerEditDialog() {
     val mailboxId = subfolderNavIds[navId] ?: return
     val mbox = mailboxCache?.find { it.id == mailboxId } ?: return
     val meta = folderMetaFor(mailboxId)
-        ?: FolderMeta(mailboxId, null, "#8A8A8A").also { folderMeta.add(it) }
+        ?: FolderMeta(mailboxId, null, DEFAULT_FOLDER_COLOR_HEX).also { folderMeta.add(it) }
     showEditFolderDialog(mbox, meta) {}
 }
 

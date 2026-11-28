@@ -27,16 +27,18 @@ object CalendarTheme {
         val accentSoft: Int,
         // Accent used as text or icon colour on [background]; lifted on dark themes.
         val accentText: Int,
+        // Destructive actions (delete): readable on this theme's ground.
+        val destructive: Int,
     )
 
     fun palette(context: Context): Palette {
         val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
         val theme = prefs.getString("app_theme", "gray") ?: "gray"
-        val storedAccent = prefs.getString(MainActivity.KEY_ACCENT_COLOR, "#3D8BFD") ?: "#3D8BFD"
-        val accentHex = MainActivity.LEGACY_ACCENT_MAP[storedAccent.uppercase()] ?: storedAccent
+        val storedAccent = prefs.getString(MainActivity.KEY_ACCENT_COLOR, DEFAULT_ACCENT_HEX) ?: DEFAULT_ACCENT_HEX
+        val accentHex = LEGACY_ACCENT_MAP[storedAccent.uppercase()] ?: storedAccent
 
         val tokens = THEME_TOKENS[theme] ?: THEME_TOKENS.getValue("gray")
-        val accent = runCatching { accentHex.toColorInt() }.getOrDefault("#3D8BFD".toColorInt())
+        val accent = runCatching { accentHex.toColorInt() }.getOrDefault(DEFAULT_ACCENT_HEX.toColorInt())
         return Palette(
             background = tokens.background,
             surface = tokens.surface,
@@ -50,6 +52,7 @@ object CalendarTheme {
             divider = tokens.divider,
             accentSoft = tokens.accentSoft(accent),
             accentText = tokens.accentOnGround(accent),
+            destructive = tokens.destructive,
         )
     }
 
@@ -59,7 +62,7 @@ object CalendarTheme {
         val g = (accent shr 8) and 0xFF
         val b = accent and 0xFF
         val luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
-        return if (luminance > 0.6) "#1B1B1F".toColorInt() else 0xFFFFFFFF.toInt()
+        return if (luminance > 0.6) THEME_TOKENS.getValue("light").textPrimary else 0xFFFFFFFF.toInt()
     }
 }
 

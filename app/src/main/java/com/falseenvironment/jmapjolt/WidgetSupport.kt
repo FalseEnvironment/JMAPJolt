@@ -43,9 +43,9 @@ object WidgetSupport {
 
     fun accentColor(context: Context): Int {
         val stored = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(MainActivity.KEY_ACCENT_COLOR, "#3D8BFD") ?: "#3D8BFD"
-        val migrated = MainActivity.LEGACY_ACCENT_MAP[stored.uppercase()] ?: stored
-        return runCatching { migrated.toColorInt() }.getOrDefault("#3D8BFD".toColorInt())
+            .getString(MainActivity.KEY_ACCENT_COLOR, DEFAULT_ACCENT_HEX) ?: DEFAULT_ACCENT_HEX
+        val migrated = LEGACY_ACCENT_MAP[stored.uppercase()] ?: stored
+        return runCatching { migrated.toColorInt() }.getOrDefault(DEFAULT_ACCENT_HEX.toColorInt())
     }
 
     /** Same rule as MainActivity.getAccountColor: saved override, else stable hue from email. */

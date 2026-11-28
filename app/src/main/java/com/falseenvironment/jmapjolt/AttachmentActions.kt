@@ -50,7 +50,7 @@ internal fun MainActivity.showAttachmentInApp(
 
     val dp = resources.displayMetrics.density
     val bgColor = getDialogBackgroundColor()
-    val textColor = if (currentTheme == "light") "#212121".toColorInt() else Color.WHITE
+    val textColor = tokens.textPrimary
     val accentInt = currentAccentColor.toColorInt()
 
     // Styled centered card, like the popup menus.
@@ -107,7 +107,7 @@ internal fun MainActivity.showAttachmentInApp(
     })
     fun headerBtn(iconRes: Int, onClick: () -> Unit) = ImageView(this).apply {
         setImageResource(iconRes)
-        imageTintList = android.content.res.ColorStateList.valueOf(accentInt)
+        imageTintList = android.content.res.ColorStateList.valueOf(tokens.accentOnGround(accentInt))
         val sz = (24 * dp).toInt()
         val pad = (6 * dp).toInt()
         setPadding(pad, pad, pad, pad)
@@ -366,7 +366,7 @@ private fun MainActivity.showAttachmentOptions(
 ) {
     val dp = resources.displayMetrics.density
     val bgColor = getDialogBackgroundColor()
-    val textColor = if (currentTheme == "light") "#212121".toColorInt() else Color.WHITE
+    val textColor = tokens.textPrimary
     val accentInt = currentAccentColor.toColorInt()
     val sizeStr = formatAttachmentSize(att.size)
 
@@ -388,7 +388,7 @@ private fun MainActivity.showAttachmentOptions(
 
         addView(ImageView(this@showAttachmentOptions).apply {
             setImageResource(attachmentIcon(att.mimeType))
-            imageTintList = android.content.res.ColorStateList.valueOf(accentInt)
+            imageTintList = android.content.res.ColorStateList.valueOf(tokens.accentOnGround(accentInt))
             val sz = (28 * dp).toInt()
             layoutParams = LinearLayout.LayoutParams(sz, sz).also { it.marginEnd = (12 * dp).toInt() }
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -407,7 +407,7 @@ private fun MainActivity.showAttachmentOptions(
         textCol.addView(TextView(this@showAttachmentOptions).apply {
             text = sizeStr
             textSize = 12f
-            setTextColor(if (currentTheme == "light") "#757575".toColorInt() else "#9E9E9E".toColorInt())
+            setTextColor(tokens.textSecondary)
         })
         addView(textCol)
     })
@@ -437,7 +437,7 @@ private fun MainActivity.showAttachmentOptions(
         }
         row.addView(ImageView(this).apply {
             setImageResource(iconRes)
-            imageTintList = android.content.res.ColorStateList.valueOf(accentInt)
+            imageTintList = android.content.res.ColorStateList.valueOf(tokens.accentOnGround(accentInt))
             val sz = (20 * dp).toInt()
             layoutParams = LinearLayout.LayoutParams(sz, sz).also { it.marginEnd = (16 * dp).toInt() }
             scaleType = ImageView.ScaleType.FIT_CENTER

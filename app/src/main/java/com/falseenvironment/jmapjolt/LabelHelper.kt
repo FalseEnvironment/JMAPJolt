@@ -52,7 +52,7 @@ internal fun MainActivity.labelsForAccount(accountEmail: String): List<EmailLabe
             val o = arr.optJSONObject(i) ?: continue
             val kw = o.optString("keyword")
             if (kw.isBlank()) continue
-            list.add(EmailLabel(kw, o.optString("name", kw), o.optString("color", "#3D8BFD")))
+            list.add(EmailLabel(kw, o.optString("name", kw), o.optString("color", DEFAULT_ACCENT_HEX)))
         }
     } catch (e: Exception) {
         Log.e(MainActivity.TAG, "labelsForAccount failed", e)
@@ -201,7 +201,7 @@ internal fun MainActivity.showCardDialog(
     onPositive: (() -> Boolean)? = null
 ): AlertDialog {
     val dp = resources.displayMetrics.density
-    val secondaryColor = if (currentTheme == "light") "#757575".toColorInt() else "#BDBDBD".toColorInt()
+    val secondaryColor = tokens.textSecondary
     val accentInt = currentAccentColor.toColorInt()
 
     val outer = LinearLayout(this).apply {
@@ -281,7 +281,7 @@ internal fun MainActivity.buildPresetSwatchRow(pendingHsv: FloatArray, wheel: Vi
             }
         }
     }
-    MainActivity.ACCENT_COLORS.forEach { color ->
+    ACCENT_COLORS.forEach { color ->
         val sz = (34 * dp).toInt()
         val swatch = View(this).apply {
             tag = color
@@ -319,7 +319,7 @@ internal fun MainActivity.showLabelColorWheelDialog(
     val dp = resources.displayMetrics.density
     val pendingHsv = FloatArray(3).also { hsv ->
         Color.colorToHSV(
-            runCatching { initialHex.toColorInt() }.getOrDefault("#3D8BFD".toColorInt()),
+            runCatching { initialHex.toColorInt() }.getOrDefault(DEFAULT_ACCENT_HEX.toColorInt()),
             hsv
         )
         if (hsv[1] < 0.4f) hsv[1] = 0.85f
@@ -346,8 +346,8 @@ internal fun MainActivity.showLabelColorWheelDialog(
 
 internal fun MainActivity.showCreateLabelDialog(onCreated: (EmailLabel) -> Unit) {
     val dp = resources.displayMetrics.density
-    val textColor = if (currentTheme == "light") "#212121".toColorInt() else Color.WHITE
-    val hintColor = if (currentTheme == "light") "#9E9E9E".toColorInt() else "#616161".toColorInt()
+    val textColor = tokens.textPrimary
+    val hintColor = tokens.textMuted
     val pendingHsv = floatArrayOf(210f, 0.75f, 0.95f)
 
     val nameInput = EditText(this).apply {
@@ -414,8 +414,8 @@ internal fun MainActivity.showLabelPicker(ids: List<String>) {
     }
     val dp = resources.displayMetrics.density
     val bgColor = getDialogBackgroundColor()
-    val textColor = if (currentTheme == "light") "#212121".toColorInt() else Color.WHITE
-    val secondaryColor = if (currentTheme == "light") "#757575".toColorInt() else "#BDBDBD".toColorInt()
+    val textColor = tokens.textPrimary
+    val secondaryColor = tokens.textSecondary
     val accentInt = currentAccentColor.toColorInt()
 
     var dialog: AlertDialog? = null
@@ -489,7 +489,7 @@ internal fun MainActivity.showLabelPicker(ids: List<String>) {
         })
         val check = ImageView(this).apply {
             setImageResource(R.drawable.ic_lucide_check)
-            imageTintList = ColorStateList.valueOf(accentInt)
+            imageTintList = ColorStateList.valueOf(tokens.accentOnGround(accentInt))
             val sz = (18 * dp).toInt()
             layoutParams = LinearLayout.LayoutParams(sz, sz)
             visibility = if (targetEmails().isNotEmpty() &&
@@ -523,7 +523,7 @@ internal fun MainActivity.showLabelPicker(ids: List<String>) {
     }
     createRow.addView(ImageView(this).apply {
         setImageResource(R.drawable.ic_lucide_plus)
-        imageTintList = ColorStateList.valueOf(accentInt)
+        imageTintList = ColorStateList.valueOf(tokens.accentOnGround(accentInt))
         val sz = (20 * dp).toInt()
         layoutParams = LinearLayout.LayoutParams(sz, sz).also { it.marginEnd = (16 * dp).toInt() }
         scaleType = ImageView.ScaleType.FIT_CENTER
@@ -531,7 +531,7 @@ internal fun MainActivity.showLabelPicker(ids: List<String>) {
     createRow.addView(TextView(this).apply {
         text = "Create new label"
         textSize = 15f
-        setTextColor(accentInt)
+        setTextColor(tokens.accentOnGround(accentInt))
         typeface = Typeface.DEFAULT_BOLD
     })
     list.addView(createRow)
@@ -551,12 +551,12 @@ private fun MainActivity.rebuildLabelPicker(ids: List<String>, dialogRef: AlertD
 
 internal fun MainActivity.showEditLabelDialog(label: EmailLabel, onSaved: () -> Unit) {
     val dp = resources.displayMetrics.density
-    val textColor = if (currentTheme == "light") "#212121".toColorInt() else Color.WHITE
-    val hintColor = if (currentTheme == "light") "#9E9E9E".toColorInt() else "#616161".toColorInt()
+    val textColor = tokens.textPrimary
+    val hintColor = tokens.textMuted
 
     val pendingHsv = FloatArray(3).also { hsv ->
         Color.colorToHSV(
-            runCatching { label.colorHex.toColorInt() }.getOrDefault("#3D8BFD".toColorInt()),
+            runCatching { label.colorHex.toColorInt() }.getOrDefault(DEFAULT_ACCENT_HEX.toColorInt()),
             hsv
         )
     }
@@ -653,9 +653,9 @@ internal fun MainActivity.applyLabelToEmails(ids: List<String>, label: EmailLabe
 internal fun MainActivity.showLabelEditorDialog() {
     val dp = resources.displayMetrics.density
     val bgColor = getDialogBackgroundColor()
-    val textColor = if (currentTheme == "light") "#212121".toColorInt() else Color.WHITE
-    val secondaryColor = if (currentTheme == "light") "#757575".toColorInt() else "#BDBDBD".toColorInt()
-    val disabledColor = if (currentTheme == "light") "#CCCCCC".toColorInt() else "#555555".toColorInt()
+    val textColor = tokens.textPrimary
+    val secondaryColor = tokens.textSecondary
+    val disabledColor = tokens.textDisabled
     val accentInt = currentAccentColor.toColorInt()
 
     val outer = LinearLayout(this).apply {
@@ -772,7 +772,7 @@ internal fun MainActivity.showLabelEditorDialog() {
             row.addView(iconBtn(R.drawable.ic_lucide_pencil, accentInt) {
                 showEditLabelDialog(label) { rebuildRows() }
             })
-            row.addView(iconBtn(R.drawable.ic_lucide_trash, "#D32F2F".toColorInt()) {
+            row.addView(iconBtn(R.drawable.ic_lucide_trash, tokens.destructive) {
                 showThemedConfirmDialog(
                     title = "Delete label",
                     message = "Delete \"${label.name}\"?",
@@ -812,7 +812,7 @@ internal fun MainActivity.showLabelEditorDialog() {
         }
         createRow.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_lucide_plus)
-            imageTintList = ColorStateList.valueOf(accentInt)
+            imageTintList = ColorStateList.valueOf(tokens.accentOnGround(accentInt))
             val sz = (20 * dp).toInt()
             layoutParams = LinearLayout.LayoutParams(sz, sz).also { it.marginEnd = (16 * dp).toInt() }
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -820,7 +820,7 @@ internal fun MainActivity.showLabelEditorDialog() {
         createRow.addView(TextView(this).apply {
             text = "Create new label"
             textSize = 15f
-            setTextColor(accentInt)
+            setTextColor(tokens.accentOnGround(accentInt))
             typeface = Typeface.DEFAULT_BOLD
         })
         list.addView(createRow)

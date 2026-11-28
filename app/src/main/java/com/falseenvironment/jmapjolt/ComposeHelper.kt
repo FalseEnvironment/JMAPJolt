@@ -494,15 +494,9 @@ internal fun MainActivity.showComposeView() {
     composeSelfEdit = false
     val emails = savedAccounts.map { it.email }
 
-    val isLight = currentTheme == "light"
-    val bgColor = when (currentTheme) {
-        "light"  -> "#FFFFFF".toColorInt()
-        "oled"   -> "#000000".toColorInt()
-        "violet" -> "#160E24".toColorInt()
-        else     -> "#1A1A1A".toColorInt()
-    }
-    val textColor  = if (isLight) "#212121".toColorInt() else Color.WHITE
-    val hintColor  = if (isLight) "#9E9E9E".toColorInt() else "#4A4A4A".toColorInt()
+    val bgColor = tokens.background
+    val textColor  = tokens.textPrimary
+    val hintColor  = tokens.textMuted
     composeContainer.setBackgroundColor(bgColor)
     listOf(composeToInput, composeCcInput, composeBccInput, composeSubjectInput, composeBodyInput).forEach {
         it.setTextColor(textColor)
@@ -536,7 +530,7 @@ internal fun MainActivity.showComposeView() {
     }
 
     // Address book shortcut: picks land in whatever category (To/Cc/Bcc) is active.
-    composeContactsButton.imageTintList = ColorStateList.valueOf(currentAccentColor.toColorInt())
+    composeContactsButton.imageTintList = ColorStateList.valueOf(tokens.accentOnGround(currentAccentColor.toColorInt()))
     composeContactsButton.setOnClickListener {
         ContactPicker(this) { addresses -> addresses.forEach { addRecipientChip(it) } }.show()
     }
@@ -653,12 +647,8 @@ internal fun MainActivity.addRecipientChip(email: String, category: Int = compos
         isCloseIconVisible = false
         isClickable = true
         isFocusable = true
-        chipBackgroundColor = ColorStateList.valueOf(when (currentTheme) {
-            "light" -> 0xFFE0E0E0.toInt()
-            "oled"  -> 0xFF1E1E1E.toInt()
-            else    -> 0xFF2A2A2A.toInt()
-        })
-        setTextColor(if (currentTheme == "light") 0xFF212121.toInt() else Color.WHITE)
+        chipBackgroundColor = ColorStateList.valueOf(tokens.surfaceCard)
+        setTextColor(tokens.textPrimary)
         chipStrokeWidth = 1f * dp
         chipStrokeColor = ColorStateList.valueOf(currentAccentColor.toColorInt())
         contentDescription = getString(R.string.cd_recipient_options) + ": " + trimmed
@@ -738,7 +728,7 @@ internal fun MainActivity.showRecipientChipMenu(email: String, category: Int) {
     val dialogBg = getDialogBackgroundColor()
     val textColor = tokens.textPrimary
     val secondaryColor = tokens.textSecondary
-    val dangerColor = "#EF5350".toColorInt()
+    val dangerColor = tokens.destructive
 
     val root = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -838,9 +828,9 @@ internal fun MainActivity.attemptLeaveCompose() {
 
     val dp = resources.displayMetrics.density
     val dialogBg = getDialogBackgroundColor()
-    val textColor = if (currentTheme == "light") "#212121".toColorInt() else Color.WHITE
-    val secondaryColor = if (currentTheme == "light") "#757575".toColorInt() else "#9E9E9E".toColorInt()
-    val dangerColor = "#EF5350".toColorInt()
+    val textColor = tokens.textPrimary
+    val secondaryColor = tokens.textSecondary
+    val dangerColor = tokens.destructive
     val accentColor = currentAccentColor.toColorInt()
 
     val root = LinearLayout(this).apply {

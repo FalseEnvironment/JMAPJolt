@@ -239,7 +239,7 @@ internal fun MainActivity.renderAccountHeader() {
     val textInt = tokens.textPrimary
     val secondaryTextInt = tokens.textSecondary
     val accentInt = currentAccentColor.toColorInt()
-    val logoutRed = "#E53935".toColorInt()
+    val logoutRed = tokens.destructive
 
     // Same ground as the drawer below it, in every theme, with no separator line: the
     // account block reads as the top of the sidebar rather than a separate panel.
@@ -260,7 +260,7 @@ internal fun MainActivity.renderAccountHeader() {
     } else {
         drawerAccountAvatar.visibility = View.GONE
     }
-    drawerAccountArrow.imageTintList = ColorStateList.valueOf(accentInt)
+    drawerAccountArrow.imageTintList = ColorStateList.valueOf(tokens.accentOnGround(accentInt))
 
     drawerAccountsList.removeAllViews()
 
@@ -329,7 +329,7 @@ internal fun MainActivity.renderAccountHeader() {
         // Pencil: edit this account's profile (display name + photo).
         row.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_lucide_pencil)
-            imageTintList = ColorStateList.valueOf(accentInt)
+            imageTintList = ColorStateList.valueOf(tokens.accentOnGround(accentInt))
             setPadding((8 * dp).toInt(), (8 * dp).toInt(), (8 * dp).toInt(), (8 * dp).toInt())
             layoutParams = LinearLayout.LayoutParams((36 * dp).toInt(), (36 * dp).toInt())
             setOnClickListener { showEditProfileDialog(account.email) }
@@ -357,7 +357,7 @@ internal fun MainActivity.renderAccountHeader() {
     // Small text link (not a button) to add another account, tinted with the accent color.
     drawerAccountsList.addView(TextView(this).apply {
         text = getString(R.string.drawer_add_account_action)
-        setTextColor(accentInt)
+        setTextColor(tokens.accentOnGround(accentInt))
         textSize = 13f
         gravity = Gravity.START or Gravity.CENTER_VERTICAL
         isClickable = true
@@ -472,7 +472,7 @@ internal fun MainActivity.showImageCropDialog(uri: android.net.Uri, onCropped: (
             val sz = (24 * dp).toInt()
             layoutParams = LinearLayout.LayoutParams(sz, sz).apply { marginEnd = (8 * dp).toInt() }
             setImageResource(R.drawable.ic_rotate_cw)
-            imageTintList = ColorStateList.valueOf(accentInt)
+            imageTintList = ColorStateList.valueOf(tokens.accentOnGround(accentInt))
         })
         addView(android.widget.FrameLayout(this@showImageCropDialog).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -527,7 +527,7 @@ internal fun MainActivity.showImageCropDialog(uri: android.net.Uri, onCropped: (
     btnRow.addView(TextView(this).apply {
         text = getString(R.string.action_save)
         textSize = 14f
-        setTextColor(accentInt)
+        setTextColor(tokens.accentOnGround(accentInt))
         setTypeface(null, android.graphics.Typeface.BOLD)
         setPadding((16 * dp).toInt(), (10 * dp).toInt(), (4 * dp).toInt(), (10 * dp).toInt())
         isClickable = true; isFocusable = true
@@ -569,9 +569,9 @@ internal fun MainActivity.showEditProfileDialog(email: String) {
     val dp = resources.displayMetrics.density
     val dialogBg = getDialogBackgroundColor()
     val accentInt = currentAccentColor.toColorInt()
-    val textColor = if (currentTheme == "light") "#212121".toColorInt() else Color.WHITE
-    val hintColor = if (currentTheme == "light") "#9E9E9E".toColorInt() else "#616161".toColorInt()
-    val secondaryColor = if (currentTheme == "light") "#757575".toColorInt() else "#9E9E9E".toColorInt()
+    val textColor = tokens.textPrimary
+    val hintColor = tokens.textMuted
+    val secondaryColor = tokens.textSecondary
 
     val root = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -639,7 +639,7 @@ internal fun MainActivity.showEditProfileDialog(email: String) {
         addView(TextView(this@showEditProfileDialog).apply {
             text = getString(R.string.drawer_change_name)
             textSize = 13f
-            setTextColor(accentInt)
+            setTextColor(tokens.accentOnGround(accentInt))
             setTypeface(null, android.graphics.Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
@@ -699,7 +699,7 @@ internal fun MainActivity.showEditProfileDialog(email: String) {
     btnRow.addView(TextView(this).apply {
         text = getString(R.string.action_save)
         textSize = 14f
-        setTextColor(accentInt)
+        setTextColor(tokens.accentOnGround(accentInt))
         setTypeface(null, android.graphics.Typeface.BOLD)
         setPadding((16 * dp).toInt(), (10 * dp).toInt(), (4 * dp).toInt(), (10 * dp).toInt())
         isClickable = true; isFocusable = true

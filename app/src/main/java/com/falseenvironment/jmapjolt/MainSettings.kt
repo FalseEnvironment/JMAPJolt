@@ -515,8 +515,8 @@ internal fun MainActivity.showAboutDialog() {
         val activity = this
     val dp = resources.displayMetrics.density
     val bgColor = getDialogBackgroundColor()
-    val textColor = if (currentTheme == "light") "#212121".toColorInt() else Color.WHITE
-    val subColor = if (currentTheme == "light") "#757575".toColorInt() else "#BDBDBD".toColorInt()
+    val textColor = tokens.textPrimary
+    val subColor = tokens.textSecondary
     val accentInt = currentAccentColor.toColorInt()
 
     val view = LinearLayout(this).apply {
@@ -558,7 +558,7 @@ internal fun MainActivity.showAboutDialog() {
         val accentInt = currentAccentColor.toColorInt()
         addView(TextView(activity).apply {
             text = getString(R.string.about_source_code)
-            setTextColor(accentInt)
+            setTextColor(tokens.accentOnGround(accentInt))
             textSize = 15f
             gravity = Gravity.CENTER
             isClickable = true
@@ -583,8 +583,8 @@ internal fun MainActivity.showAboutDialog() {
     dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
     val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-    val offThumb = if (currentTheme == "light") Color.parseColor("#BDBDBD") else Color.parseColor("#757575")
-    val offTrack = if (currentTheme == "light") Color.parseColor("#DDDDDD") else Color.parseColor("#444444")
+    val offThumb = tokens.textMuted
+    val offTrack = tokens.divider
     val accentAlpha = Color.argb(77, Color.red(accentInt), Color.green(accentInt), Color.blue(accentInt))
     val thumbStates = android.content.res.ColorStateList(
         arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
@@ -906,8 +906,8 @@ internal fun MainActivity.setupMarkReadDelaySpinner() {
 /** Free-form entry for a delay outside the presets, clamped to 1–300s. */
 internal fun MainActivity.showMarkReadDelayCustomDialog() {
     val dp = resources.displayMetrics.density
-    val textColor = if (currentTheme == "light") "#212121".toColorInt() else Color.WHITE
-    val secondaryColor = if (currentTheme == "light") "#757575".toColorInt() else "#9E9E9E".toColorInt()
+    val textColor = tokens.textPrimary
+    val secondaryColor = tokens.textSecondary
     val accentInt = currentAccentColor.toColorInt()
 
     val input = android.widget.EditText(this).apply {
@@ -1021,9 +1021,8 @@ internal fun MainActivity.showSettingsDropdown(
     val activity = this
     val dp = resources.displayMetrics.density
     val popupBg = getDialogBackgroundColor()
-    val isLight = currentTheme == "light"
-    val contentColor = if (isLight) "#212121".toColorInt() else Color.WHITE
-    val selectedTint = if (isLight) 0x14000000 else 0x33FFFFFF
+    val contentColor = tokens.textPrimary
+    val selectedTint = if (tokens.isDark) 0x33FFFFFF else 0x14000000
 
     val container = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL

@@ -45,7 +45,7 @@ internal val blobByteCache = object : android.util.LruCache<String, ByteArray>(2
 internal fun MainActivity.showAttachMenu() {
     val dp = resources.displayMetrics.density
     val bgColor = getDialogBackgroundColor()
-    val textColor = if (currentTheme == "light") "#212121".toColorInt() else Color.WHITE
+    val textColor = tokens.textPrimary
     val accentInt = currentAccentColor.toColorInt()
 
     val view = LinearLayout(this).apply {
@@ -78,7 +78,7 @@ internal fun MainActivity.showAttachMenu() {
         }
         row.addView(ImageView(this).apply {
             setImageResource(iconRes)
-            imageTintList = android.content.res.ColorStateList.valueOf(accentInt)
+            imageTintList = android.content.res.ColorStateList.valueOf(tokens.accentOnGround(accentInt))
             val sz = (22 * dp).toInt()
             layoutParams = LinearLayout.LayoutParams(sz, sz).also { it.marginEnd = (16 * dp).toInt() }
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -130,11 +130,7 @@ internal fun MainActivity.refreshAttachmentChips() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 10 * dp
-                setColor(when (currentTheme) {
-                    "light" -> "#EEEEEE".toColorInt()
-                    "oled"  -> "#111111".toColorInt()
-                    else    -> "#2A2A2A".toColorInt()
-                })
+                setColor(tokens.surfaceCard)
             }
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
@@ -154,7 +150,7 @@ internal fun MainActivity.refreshAttachmentChips() {
             typeRole(TextRole.Xs)
             maxLines = 1
             gravity = Gravity.CENTER
-            setTextColor(if (currentTheme == "light") "#555555".toColorInt() else "#BDBDBD".toColorInt())
+            setTextColor(tokens.textSecondary)
         })
         card.addView(body)
 
@@ -220,7 +216,7 @@ internal fun MainActivity.refreshAttachmentChips() {
             }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor("#E53935".toColorInt())
+                setColor(tokens.destructive)
             }
             setOnClickListener {
                 if (index in carriedAttachments.indices) {
@@ -264,11 +260,7 @@ internal fun MainActivity.refreshAttachmentChips() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 10 * dp
-                setColor(when (currentTheme) {
-                    "light" -> "#EEEEEE".toColorInt()
-                    "oled"  -> "#111111".toColorInt()
-                    else    -> "#2A2A2A".toColorInt()
-                })
+                setColor(tokens.surfaceCard)
             }
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
@@ -292,7 +284,7 @@ internal fun MainActivity.refreshAttachmentChips() {
             typeRole(TextRole.Xs)
             maxLines = 1
             gravity = Gravity.CENTER
-            setTextColor(if (currentTheme == "light") "#555555".toColorInt() else "#BDBDBD".toColorInt())
+            setTextColor(tokens.textSecondary)
         })
 
         val removeBtn = TextView(this).apply {
@@ -308,7 +300,7 @@ internal fun MainActivity.refreshAttachmentChips() {
             }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor("#E53935".toColorInt())
+                setColor(tokens.destructive)
             }
             setOnClickListener { removeAttachment(index) }
         }
@@ -386,8 +378,8 @@ internal fun MainActivity.renameAttachmentDialog(index: Int) {
     if (index !in pendingAttachments.indices) return
     val att = pendingAttachments[index]
     val dp = resources.displayMetrics.density
-    val textColor = if (currentTheme == "light") "#212121".toColorInt() else Color.WHITE
-    val secondaryColor = if (currentTheme == "light") "#757575".toColorInt() else "#9E9E9E".toColorInt()
+    val textColor = tokens.textPrimary
+    val secondaryColor = tokens.textSecondary
     val accentInt = currentAccentColor.toColorInt()
 
     val input = android.widget.EditText(this).apply {
@@ -454,8 +446,8 @@ internal fun MainActivity.renameCarriedAttachmentDialog(index: Int) {
     if (index !in carriedAttachments.indices) return
     val att = carriedAttachments[index]
     val dp = resources.displayMetrics.density
-    val textColor = if (currentTheme == "light") "#212121".toColorInt() else Color.WHITE
-    val secondaryColor = if (currentTheme == "light") "#757575".toColorInt() else "#9E9E9E".toColorInt()
+    val textColor = tokens.textPrimary
+    val secondaryColor = tokens.textSecondary
     val accentInt = currentAccentColor.toColorInt()
 
     val input = android.widget.EditText(this).apply {
@@ -609,15 +601,10 @@ internal fun MainActivity.buildEmailAttachmentRow(
 ): LinearLayout {
     val dp = resources.displayMetrics.density
     val accentInt = currentAccentColor.toColorInt()
-    val isLight = currentTheme == "light"
 
-    val cardBg = when (currentTheme) {
-        "light" -> "#EEEEEE".toColorInt()
-        "oled"  -> "#111111".toColorInt()
-        else    -> "#2A2A2A".toColorInt()
-    }
-    val nameColor = if (isLight) "#212121".toColorInt() else Color.WHITE
-    val subColor = if (isLight) "#757575".toColorInt() else "#9E9E9E".toColorInt()
+    val cardBg = tokens.surfaceCard
+    val nameColor = tokens.textPrimary
+    val subColor = tokens.textSecondary
 
     // Vertical list of attachment cards, rendered below the email body with no separator bar.
     val container = LinearLayout(this).apply {
@@ -660,7 +647,7 @@ internal fun MainActivity.buildEmailAttachmentRow(
         })
         header.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_lucide_download)
-            imageTintList = android.content.res.ColorStateList.valueOf(accentInt)
+            imageTintList = android.content.res.ColorStateList.valueOf(tokens.accentOnGround(accentInt))
             val sz = (18 * dp).toInt()
             val pad = (3 * dp).toInt()
             setPadding(pad, pad, pad, pad)
@@ -733,7 +720,7 @@ internal fun MainActivity.buildEmailAttachmentRow(
         }
         header.addView(ImageView(this).apply {
             setImageResource(attachmentIcon(att.mimeType))
-            imageTintList = android.content.res.ColorStateList.valueOf(accentInt)
+            imageTintList = android.content.res.ColorStateList.valueOf(tokens.accentOnGround(accentInt))
             val sz = (20 * dp).toInt()
             layoutParams = LinearLayout.LayoutParams(sz, sz).also { it.marginEnd = (10 * dp).toInt() }
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -757,7 +744,7 @@ internal fun MainActivity.buildEmailAttachmentRow(
         header.addView(nameCol)
         header.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_lucide_download)
-            imageTintList = android.content.res.ColorStateList.valueOf(accentInt)
+            imageTintList = android.content.res.ColorStateList.valueOf(tokens.accentOnGround(accentInt))
             val sz = (24 * dp).toInt()
             val pad = (4 * dp).toInt()
             setPadding(pad, pad, pad, pad)
@@ -806,7 +793,7 @@ internal fun MainActivity.buildEmailAttachmentRow(
             text = "+$extra more attachment${if (extra > 1) "s" else ""}"
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(accentInt)
+            setTextColor(tokens.accentOnGround(accentInt))
         })
         moreRow.setOnClickListener {
             container.removeView(moreRow)
