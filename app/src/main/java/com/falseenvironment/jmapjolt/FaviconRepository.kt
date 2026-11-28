@@ -21,6 +21,12 @@ object FaviconRepository {
     // that a 512px .ico doesn't sit in memory at 512px.
     private const val MAX_ICON_PX = 192
 
+    // Bumped when the cache layout or the decoder semantics change. v2 decodes ICO
+    // containers: v1 wrote every ICO domain into the negative cache, so those files must
+    // not outlive the upgrade.
+    private const val CACHE_VERSION = "v2"
+    private const val CACHE_PREFIX = "${CACHE_VERSION}_"
+
     private data class CacheEntry(val bitmap: Bitmap, val fetchedAt: Long)
 
     /** Decodes [bytes] downsampled so the longest edge is <= [MAX_ICON_PX]. */
@@ -48,11 +54,23 @@ object FaviconRepository {
     @Volatile private var diskCacheDir: java.io.File? = null
 
     fun init(cacheDir: java.io.File) {
-        diskCacheDir = java.io.File(cacheDir, "favicons").also { it.mkdirs() }
+        val dir = java.io.File(cacheDir, "favicons").also { it.mkdirs() }
+        diskCacheDir = dir
+        // Drop entries from older builds and anything past its TTL: a favicon that is
+        // never requested again would otherwise stay on disk forever.
+        runCatching {
+            val now = System.currentTimeMillis()
+            dir.listFiles()?.forEach { file ->
+                val ttl = if (file.name.endsWith(".neg")) NEGATIVE_CACHE_TTL_MS else CACHE_TTL_MS
+                if (!file.name.startsWith(CACHE_PREFIX) || now - file.lastModified() > ttl) {
+                    file.delete()
+                }
+            }
+        }
     }
 
     private fun domainToFilename(domain: String) =
-        domain.replace(Regex("[^a-zA-Z0-9._-]"), "_") + ".png"
+        CACHE_PREFIX + domain.replace(Regex("[^a-zA-Z0-9._-]"), "_") + ".png"
 
     private fun readFromDisk(domain: String): CacheEntry? {
         val dir = diskCacheDir ?: return null
@@ -61,7 +79,7 @@ object FaviconRepository {
         val age = System.currentTimeMillis() - file.lastModified()
         if (age > CACHE_TTL_MS) { file.delete(); return null }
         val bitmap = BitmapFactory.decodeFile(file.absolutePath) ?: return null
-        return CacheEntry(bitmap, file.lastModified())
+        return CacheEntry(bitmap, System.currentTimeMillis())
     }
 
     private fun writeToDisk(domain: String, bitmap: Bitmap) {
@@ -479,24 +497,62 @@ object FaviconRepository {
         // Only the DuckDuckGo proxy is queried. Fetching https://<domain>/favicon.ico
         // directly would hand the sender the user's IP and confirm the address is
         // live the moment the message shows up in the list — a read receipt.
-        val bytes = fetchBytes("https://icons.duckduckgo.com/ip3/$domain.ico")
-
-        if (bytes == null || bytes.size < 10) {
-            synchronized(negCacheLock) { negativeCache[domain] = System.currentTimeMillis() }
-            writeNegativeToDisk(domain)
-            return@withContext null
+        // The proxy answers with PNG or a real ICO container depending on the site.
+        when (val result = fetchBytes("https://icons.duckduckgo.com/ip3/$domain.ico")) {
+            // Transport problem (offline, timeout): nothing was learned about the icon,
+            // so do not remember a negative and retry on a later bind.
+            FetchResult.Error -> return@withContext null
+            FetchResult.Missing -> {
+                markMissing(domain)
+                return@withContext null
+            }
+            is FetchResult.Ok -> {
+                if (result.bytes.size < 10) {
+                    markMissing(domain)
+                    return@withContext null
+                }
+                val bitmap = decodeIcon(result.bytes)
+                if (bitmap == null) {
+                    markMissing(domain)
+                    return@withContext null
+                }
+                synchronized(cacheLock) { cache[domain] = CacheEntry(bitmap, System.currentTimeMillis()) }
+                writeToDisk(domain, bitmap)
+                return@withContext bitmap
+            }
         }
+    }
 
-        val bitmap = decodeDownsampled(bytes)
-        if (bitmap == null) {
-            synchronized(negCacheLock) { negativeCache[domain] = System.currentTimeMillis() }
-            writeNegativeToDisk(domain)
-            return@withContext null
+    private fun markMissing(domain: String) {
+        synchronized(negCacheLock) { negativeCache[domain] = System.currentTimeMillis() }
+        writeNegativeToDisk(domain)
+    }
+
+    /**
+     * Decodes what the proxy returned: a plain PNG/JPEG/WebP, or an ICO container.
+     * BitmapFactory handles the first and knows nothing about the second, so the ICO
+     * directory is parsed here and its best frame is turned into a bitmap.
+     */
+    private fun decodeIcon(bytes: ByteArray): Bitmap? {
+        decodeDownsampled(bytes)?.let { return it }
+        return when (val frame = parseIcoFrame(bytes)) {
+            is IcoFrame.Png -> decodeDownsampled(frame.bytes)
+            is IcoFrame.Pixels -> pixelsToBitmap(frame)
+            null -> null
         }
+    }
 
-        synchronized(cacheLock) { cache[domain] = CacheEntry(bitmap, System.currentTimeMillis()) }
-        writeToDisk(domain, bitmap)
-        bitmap
+    private fun pixelsToBitmap(frame: IcoFrame.Pixels): Bitmap? {
+        if (frame.width <= 0 || frame.height <= 0) return null
+        val full = Bitmap.createBitmap(frame.argb, frame.width, frame.height, Bitmap.Config.ARGB_8888)
+        val longest = maxOf(frame.width, frame.height)
+        if (longest <= MAX_ICON_PX) return full
+        val scale = MAX_ICON_PX.toFloat() / longest
+        val width = maxOf(1, (frame.width * scale).toInt())
+        val height = maxOf(1, (frame.height * scale).toInt())
+        val scaled = Bitmap.createScaledBitmap(full, width, height, true)
+        if (scaled !== full) full.recycle()
+        return scaled
     }
 
     // Short-fuse variant of the shared stack: an icon is decoration, so it never
@@ -508,8 +564,16 @@ object FaviconRepository {
             .build()
     }
 
-    private fun fetchBytes(urlString: String): ByteArray? {
-        if (!urlString.startsWith("https://")) return null
+    private sealed interface FetchResult {
+        class Ok(val bytes: ByteArray) : FetchResult
+        /** The proxy answered without a usable icon: worth remembering for a while. */
+        object Missing : FetchResult
+        /** Transport problem (offline, timeout, DNS): retry on a later bind. */
+        object Error : FetchResult
+    }
+
+    private fun fetchBytes(urlString: String): FetchResult {
+        if (!urlString.startsWith("https://")) return FetchResult.Missing
         val request = Request.Builder()
             .url(urlString)
             .header("User-Agent", "Mozilla/5.0")
@@ -517,9 +581,9 @@ object FaviconRepository {
             .build()
         return try {
             iconHttp.newCall(request).execute().use { response ->
-                if (response.code != 200) return null
-                val body = response.body ?: return null
-                if (body.contentLength() > MAX_ICON_BYTES) return null
+                if (response.code != 200) return FetchResult.Missing
+                val body = response.body ?: return FetchResult.Missing
+                if (body.contentLength() > MAX_ICON_BYTES) return FetchResult.Missing
                 val source = body.source()
                 val out = java.io.ByteArrayOutputStream()
                 val buf = ByteArray(8192)
@@ -529,13 +593,13 @@ object FaviconRepository {
                     if (n == -1) break
                     total += n
                     // Server-controlled stream: cap it so a hostile/broken host can't exhaust memory.
-                    if (total > MAX_ICON_BYTES) return null
+                    if (total > MAX_ICON_BYTES) return FetchResult.Missing
                     out.write(buf, 0, n)
                 }
-                out.toByteArray()
+                FetchResult.Ok(out.toByteArray())
             }
         } catch (_: Exception) {
-            null
+            FetchResult.Error
         }
     }
 }
