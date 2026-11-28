@@ -151,7 +151,7 @@ internal fun MainActivity.refreshAttachmentChips() {
         })
         body.addView(TextView(this).apply {
             text = if (att.name.length > 10) att.name.take(8) + "…" else att.name
-            textSize = 10f
+            typeRole(TextRole.Xs)
             maxLines = 1
             gravity = Gravity.CENTER
             setTextColor(if (currentTheme == "light") "#555555".toColorInt() else "#BDBDBD".toColorInt())
@@ -209,7 +209,7 @@ internal fun MainActivity.refreshAttachmentChips() {
 
         card.addView(TextView(this).apply {
             text = "✕"
-            textSize = 10f
+            typeRole(TextRole.Xs)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
@@ -231,7 +231,7 @@ internal fun MainActivity.refreshAttachmentChips() {
         })
         card.addView(TextView(this).apply {
             text = "✎"
-            textSize = 10f
+            typeRole(TextRole.Xs)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
@@ -289,7 +289,7 @@ internal fun MainActivity.refreshAttachmentChips() {
         body.addView(TextView(this).apply {
             val ext = att.name.substringAfterLast('.', "").take(4)
             text = if (att.name.length > 10) att.name.take(8) + "…" else att.name
-            textSize = 10f
+            typeRole(TextRole.Xs)
             maxLines = 1
             gravity = Gravity.CENTER
             setTextColor(if (currentTheme == "light") "#555555".toColorInt() else "#BDBDBD".toColorInt())
@@ -297,7 +297,7 @@ internal fun MainActivity.refreshAttachmentChips() {
 
         val removeBtn = TextView(this).apply {
             text = "✕"
-            textSize = 10f
+            typeRole(TextRole.Xs)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
@@ -318,7 +318,7 @@ internal fun MainActivity.refreshAttachmentChips() {
         // Edit-name badge (top-left): rename the file before sending.
         val editBtn = TextView(this).apply {
             text = "✎"
-            textSize = 10f
+            typeRole(TextRole.Xs)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
@@ -652,7 +652,7 @@ internal fun MainActivity.buildEmailAttachmentRow(
         }
         header.addView(TextView(this).apply {
             text = att.name
-            textSize = 11f
+            typeRole(TextRole.Xs)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
             setTextColor(nameColor)
@@ -751,7 +751,7 @@ internal fun MainActivity.buildEmailAttachmentRow(
         })
         nameCol.addView(TextView(this).apply {
             text = formatAttachmentSize(att.size)
-            textSize = 11f
+            typeRole(TextRole.Xs)
             setTextColor(subColor)
         })
         header.addView(nameCol)

@@ -131,7 +131,7 @@ internal fun MainActivity.showThemedConfirmDialog(
     if (title.isNotBlank()) {
         root.addView(TextView(this).apply {
             text = title
-            textSize = 18f
+            typeRole(TextRole.Title)
             setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(textColor)
             layoutParams = LinearLayout.LayoutParams(
@@ -142,7 +142,7 @@ internal fun MainActivity.showThemedConfirmDialog(
 
     root.addView(TextView(this).apply {
         text = message
-        textSize = 14f
+        typeRole(TextRole.Body)
         setTextColor(secondaryColor)
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -160,7 +160,7 @@ internal fun MainActivity.showThemedConfirmDialog(
 
     btnRow.addView(TextView(this).apply {
         text = "Cancel"
-        textSize = 14f
+        typeRole(TextRole.Body)
         setTextColor(secondaryColor)
         setPadding((16 * dp).toInt(), (10 * dp).toInt(), (16 * dp).toInt(), (8 * dp).toInt())
         isClickable = true; isFocusable = true
@@ -168,7 +168,7 @@ internal fun MainActivity.showThemedConfirmDialog(
     })
     btnRow.addView(TextView(this).apply {
         text = confirmLabel
-        textSize = 14f
+        typeRole(TextRole.Body)
         setTextColor(confirmColor)
         setTypeface(null, android.graphics.Typeface.BOLD)
         setPadding((16 * dp).toInt(), (10 * dp).toInt(), (4 * dp).toInt(), (8 * dp).toInt())
@@ -204,7 +204,7 @@ internal fun MainActivity.showLinkConfirmationDialog(url: String) {
 
     root.addView(TextView(this).apply {
         text = "Open Link?"
-        textSize = 18f
+        typeRole(TextRole.Title)
         setTypeface(null, android.graphics.Typeface.BOLD)
         setTextColor(textColor)
         layoutParams = LinearLayout.LayoutParams(
@@ -214,7 +214,7 @@ internal fun MainActivity.showLinkConfirmationDialog(url: String) {
 
     root.addView(TextView(this).apply {
         text = url
-        textSize = 12f
+        typeRole(TextRole.Xs)
         setTextColor(secondaryColor)
         maxLines = 4
         ellipsize = android.text.TextUtils.TruncateAt.END
@@ -234,7 +234,7 @@ internal fun MainActivity.showLinkConfirmationDialog(url: String) {
 
     btnRow.addView(TextView(this).apply {
         text = "Cancel"
-        textSize = 14f
+        typeRole(TextRole.Body)
         setTextColor(secondaryColor)
         setPadding((16 * dp).toInt(), (10 * dp).toInt(), (16 * dp).toInt(), (8 * dp).toInt())
         isClickable = true; isFocusable = true
@@ -242,7 +242,7 @@ internal fun MainActivity.showLinkConfirmationDialog(url: String) {
     })
     btnRow.addView(TextView(this).apply {
         text = "Open"
-        textSize = 14f
+        typeRole(TextRole.Body)
         setTextColor(accentInt)
         setTypeface(null, android.graphics.Typeface.BOLD)
         setPadding((16 * dp).toInt(), (10 * dp).toInt(), (4 * dp).toInt(), (8 * dp).toInt())
@@ -298,7 +298,7 @@ internal fun MainActivity.showMoveLabelPicker(
     // Title row
     outer.addView(TextView(this).apply {
         text = "Move to"
-        textSize = 13f
+        typeRole(TextRole.Sm)
         setTextColor(secondaryColor)
         typeface = Typeface.DEFAULT_BOLD
         letterSpacing = 0.08f
@@ -411,7 +411,7 @@ internal fun MainActivity.showMoveLabelPicker(
         })
         row.addView(TextView(this).apply {
             text = folderDisplayName(mbox)
-            textSize = 15f
+            typeRole(TextRole.Md)
             setTextColor(textColor)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
@@ -465,7 +465,7 @@ internal fun MainActivity.showMoreOptionsPopup(mode: androidx.appcompat.view.Act
                 layoutParams = LinearLayout.LayoutParams(sz, sz).also { it.marginEnd = (12 * dp).toInt() }
             })
             addView(TextView(this@showMoreOptionsPopup).apply {
-                text = label; textSize = 14f; setTextColor(Color.WHITE)
+                text = label; typeRole(TextRole.Body); setTextColor(Color.WHITE)
             })
             setOnClickListener { popupRef?.dismiss(); action() }
         }

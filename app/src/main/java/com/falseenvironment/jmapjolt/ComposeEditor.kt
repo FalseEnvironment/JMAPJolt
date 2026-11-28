@@ -75,7 +75,7 @@ internal fun MainActivity.buildFormatToolbar() {
 
     fun txtBtn(key: String, label: String) {
         val v = TextView(this).apply {
-            text = label; textSize = 11f
+            text = label; typeRole(TextRole.Xs)
             setTextColor(iconTint)
             setTypeface(null, Typeface.BOLD)
             val hPad = (10 * dp).toInt()

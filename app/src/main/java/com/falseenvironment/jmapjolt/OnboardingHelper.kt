@@ -433,7 +433,7 @@ internal fun MainActivity.buildOnboardingGetStartedPage(
 
     fun sectionLabel(text: String, color: Int) = TextView(this).apply {
         this.text = text
-        textSize = 11f
+        typeRole(TextRole.Xs)
         typeface = Typeface.DEFAULT_BOLD
         letterSpacing = 0.08f
         setTextColor(color)

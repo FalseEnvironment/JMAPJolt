@@ -157,7 +157,7 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
             id = 5
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            textSize = 17f
+            typeRole(TextRole.Title)
             setTypeface(null, Typeface.BOLD)
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -178,7 +178,7 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
         }
         val senderTv = TextView(activity).apply {
             id = 11
-            textSize = 13f
+            typeRole(TextRole.Sm)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(
@@ -187,7 +187,7 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
         }
         val subjectTv = TextView(activity).apply {
             id = 1
-            textSize = 15f
+            typeRole(TextRole.Md)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(
@@ -197,7 +197,7 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
         }
         val previewTv = TextView(activity).apply {
             id = 2
-            textSize = 13f
+            typeRole(TextRole.Sm)
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(
@@ -217,7 +217,7 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
             visibility = android.view.View.GONE
             addView(TextView(activity).apply {
                 id = 33
-                textSize = 11f
+                typeRole(TextRole.Xs)
                 setTypeface(null, Typeface.BOLD)
                 includeFontPadding = false
                 layoutParams = LinearLayout.LayoutParams(
@@ -244,7 +244,7 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
         }
         val dText = TextView(activity).apply {
             id = 6
-            textSize = 12f
+            typeRole(TextRole.Xs)
             maxLines = 1
             setSingleLine()
             gravity = Gravity.END
@@ -270,7 +270,7 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
         }
         labelRowView.addView(TextView(activity).apply {
             text = "+"
-            textSize = 12f
+            typeRole(TextRole.Xs)
             setTypeface(null, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -338,11 +338,11 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
         val starSpacer = android.widget.Space(activity).apply {
             layoutParams = LinearLayout.LayoutParams(1, 0, 1f)
         }
-        val starPad = (5 * dp).toInt()
+        val starPad = (14 * dp).toInt()
         val starBtn = ImageView(activity).apply {
             id = 7
             setImageResource(R.drawable.ic_lucide_star)
-            val starSize = (30 * dp).toInt()
+            val starSize = (48 * dp).toInt()
             layoutParams = LinearLayout.LayoutParams(starSize, starSize)
             setPadding(starPad, starPad, starPad, starPad)
             scaleType = ImageView.ScaleType.FIT_CENTER

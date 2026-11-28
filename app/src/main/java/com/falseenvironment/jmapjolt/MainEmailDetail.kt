@@ -139,7 +139,7 @@ internal fun MainActivity.setupEmailDetailView() {
     detailFrom =
             TextView(this).apply {
                 setTextColor("#FFFFFF".toColorInt())
-                textSize = 14f
+                typeRole(TextRole.Body)
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
@@ -150,9 +150,9 @@ internal fun MainActivity.setupEmailDetailView() {
             ImageView(this).apply {
                 setImageResource(iconRes)
                 contentDescription = desc
-                val sz = (40 * dp).toInt()
+                val sz = (48 * dp).toInt()
                 layoutParams = LinearLayout.LayoutParams(sz, sz)
-                val p = (9 * dp).toInt()
+                val p = (13 * dp).toInt()
                 setPadding(p, p, p, p)
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 isClickable = true
@@ -202,7 +202,7 @@ internal fun MainActivity.setupEmailDetailView() {
         }
         addView(TextView(activity).apply {
             text = "+"
-            textSize = 14f
+            typeRole(TextRole.Body)
             setTypeface(null, android.graphics.Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
                 it.marginEnd = (2 * dp).toInt()
@@ -213,7 +213,7 @@ internal fun MainActivity.setupEmailDetailView() {
 
     // Row 1: subject + favorite star.
     detailSubject = TextView(this).apply {
-        textSize = 18f
+        typeRole(TextRole.Title)
         typeface = android.graphics.Typeface.DEFAULT_BOLD
         maxLines = 2
         ellipsize = android.text.TextUtils.TruncateAt.END
@@ -233,14 +233,14 @@ internal fun MainActivity.setupEmailDetailView() {
     // Row 2: sender (bold) + relative date in gray, "to me" expander below;
     // reply and overflow pinned at the right.
     detailDate = TextView(this).apply {
-        textSize = 12f
+        typeRole(TextRole.Xs)
         setTextColor("#9E9E9E".toColorInt())
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).also { it.marginStart = (8 * dp).toInt() }
     }
     detailToText = TextView(this).apply {
-        textSize = 12f
+        typeRole(TextRole.Xs)
         setTextColor("#9E9E9E".toColorInt())
         maxLines = 1
         ellipsize = android.text.TextUtils.TruncateAt.END
@@ -627,14 +627,14 @@ internal fun MainActivity.showDetailAddressDialog() {
     fun row(label: String, value: String) {
         card.addView(TextView(this).apply {
             text = label
-            textSize = 10f
+            typeRole(TextRole.Xs)
             letterSpacing = 0.08f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(subColor)
         })
         card.addView(TextView(this).apply {
             text = value
-            textSize = 13f
+            typeRole(TextRole.Sm)
             setTextColor(textColor)
             setTextIsSelectable(true)
             maxWidth = (resources.displayMetrics.widthPixels * 0.75f).toInt()

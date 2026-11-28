@@ -399,7 +399,7 @@ class ContactEditor(
             addView(TextView(activity).apply {
                 text = activity.getString(titleRes).uppercase()
                 setTextColor(palette.secondaryText)
-                textSize = 11f
+                typeRole(TextRole.Xs)
                 setTypeface(typeface, Typeface.BOLD)
             })
             setOnClickListener {
@@ -800,7 +800,7 @@ class ContactEditor(
     private fun caption(text: String): TextView = TextView(activity).apply {
         this.text = text.uppercase()
         setTextColor(palette.secondaryText)
-        textSize = 10f
+        typeRole(TextRole.Xs)
         setTypeface(typeface, Typeface.BOLD)
         setPadding(dp(4), dp(10), 0, dp(4))
     }

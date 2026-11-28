@@ -219,7 +219,7 @@ internal fun MainActivity.showAttachmentInApp(
                     })
                     addView(TextView(this@showAttachmentInApp).apply {
                         text = "5"
-                        textSize = 10f
+                        typeRole(TextRole.Xs)
                         setTextColor(Color.WHITE)
                         typeface = Typeface.DEFAULT_BOLD
                         layoutParams = FrameLayout.LayoutParams(

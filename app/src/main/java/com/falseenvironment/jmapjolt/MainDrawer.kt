@@ -141,7 +141,7 @@ internal fun MainActivity.showAddAccountDialog() {
 
     val cancelBtn = TextView(this).apply {
         text = getString(R.string.action_cancel)
-        textSize = 14f
+        typeRole(TextRole.Body)
         setTextColor(secondaryColor)
         setPadding((16 * dp).toInt(), (10 * dp).toInt(), (16 * dp).toInt(), (10 * dp).toInt())
         isClickable = true; isFocusable = true
@@ -149,7 +149,7 @@ internal fun MainActivity.showAddAccountDialog() {
     }
     val loginBtn = TextView(this).apply {
         text = getString(R.string.login_button)
-        textSize = 14f
+        typeRole(TextRole.Body)
         setTextColor(accentInt)
         setTypeface(null, android.graphics.Typeface.BOLD)
         setPadding((16 * dp).toInt(), (10 * dp).toInt(), (4 * dp).toInt(), (10 * dp).toInt())
@@ -159,7 +159,7 @@ internal fun MainActivity.showAddAccountDialog() {
     // the password and TOTP code.
     val oauthBtn = TextView(this).apply {
         text = getString(R.string.login_oauth_button_short)
-        textSize = 14f
+        typeRole(TextRole.Body)
         setTextColor(accentInt)
         setPadding((16 * dp).toInt(), (10 * dp).toInt(), (4 * dp).toInt(), (10 * dp).toInt())
         isClickable = true; isFocusable = true
@@ -345,7 +345,7 @@ internal fun MainActivity.showThemedSnackbar(
     pill.addView(TextView(this).apply {
         text = message
         setTextColor(fg)
-        textSize = 14f
+        typeRole(TextRole.Body)
         maxLines = 2
         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
     })
@@ -353,7 +353,7 @@ internal fun MainActivity.showThemedSnackbar(
         pill.addView(TextView(this).apply {
             text = actionLabel
             setTextColor(accent)
-            textSize = 14f
+            typeRole(TextRole.Body)
             typeface = Typeface.DEFAULT_BOLD
             isClickable = true
             isFocusable = true
@@ -370,11 +370,19 @@ internal fun MainActivity.showThemedSnackbar(
         })
     }
 
+    // Sit clear of the bottom navigation bar while it is on screen: the two float at the
+    // same edge, and a fixed 56dp left the pill drawn on top of the bar.
+    val navBar = findViewById<LinearLayout>(R.id.bottomNavBar)
+    val navOffset =
+            if (navBar != null && navBar.visibility == View.VISIBLE && navBar.height > 0) {
+                navBar.height + (8 * dp).toInt()
+            } else 0
+
     root.addView(pill, FrameLayout.LayoutParams(
         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
     ).apply {
         gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        bottomMargin = (56 * dp).toInt()
+        bottomMargin = (56 * dp).toInt() + navOffset
     })
 
     // One pill at a time. They all sit at the same spot, so a burst of actions (archive,

@@ -491,9 +491,7 @@ class ContactsPanel(private val activity: MainActivity) : FrameLayout(activity) 
         scope.launch {
             val failures = targets.count { !runCatching { repository.delete(it) }.getOrDefault(false) }
             if (failures > 0) {
-                android.widget.Toast.makeText(
-                    activity, R.string.contacts_delete_failed, android.widget.Toast.LENGTH_SHORT
-                ).show()
+                activity.showThemedSnackbar(activity.getString(R.string.contacts_delete_failed))
             }
             refresh()
         }
@@ -520,8 +518,7 @@ class ContactsPanel(private val activity: MainActivity) : FrameLayout(activity) 
                 intent, context.getString(R.string.contacts_share_title)))
         }.isSuccess
         if (!sent) {
-            android.widget.Toast.makeText(
-                activity, R.string.contacts_share_failed, android.widget.Toast.LENGTH_SHORT).show()
+            activity.showThemedSnackbar(activity.getString(R.string.contacts_share_failed))
         }
     }
 
@@ -806,7 +803,7 @@ class ContactsPanel(private val activity: MainActivity) : FrameLayout(activity) 
         })
         row.addView(textColumn)
         row.addView(TextView(activity).apply {
-            textSize = 11f
+            typeRole(TextRole.Xs)
             setTextColor(palette.secondaryText)
             setPadding(dp(8), dp(3), dp(8), dp(3))
             background = pill(palette.card)
