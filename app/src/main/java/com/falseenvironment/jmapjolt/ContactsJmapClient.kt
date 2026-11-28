@@ -184,6 +184,29 @@ class ContactsJmapClient(private val context: Context) {
         } ?: false
     }
 
+    /**
+     * Rewrites the keywords of several cards in one ContactCard/set patch. Only the keywords
+     * property travels, so a bulk category delete does not resend names, notes or the base64
+     * photo. Returns the card ids the server accepted, or null when the request failed.
+     */
+    suspend fun updateKeywords(
+        account: JMapClient.ConnectedAccount,
+        contactsAccountId: String,
+        keywordsById: Map<String, Collection<String>>
+    ): Set<String>? = withContext(Dispatchers.IO) {
+        if (keywordsById.isEmpty()) return@withContext emptySet()
+        val update = JSONObject()
+        keywordsById.forEach { (jmapId, names) ->
+            val keywords = JSONObject()
+            names.filter { it.isNotBlank() }.forEach { keywords.put(it, true) }
+            update.put(jmapId, JSONObject().put("keywords", keywords))
+        }
+        val args = JSONObject().put("accountId", contactsAccountId).put("update", update)
+        val calls = JSONArray().put(JSONArray(listOf("ContactCard/set", args, "s0")))
+        val resp = firstResponse(post(account, calls)) ?: return@withContext null
+        resp.optJSONObject("updated")?.keys()?.asSequence()?.toSet().orEmpty()
+    }
+
     // ---- JSContact mapping -------------------------------------------------------------------
 
     private fun toJsContact(contact: Contact, addressBookId: String?): JSONObject {

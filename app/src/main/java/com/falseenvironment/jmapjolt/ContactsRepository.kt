@@ -88,4 +88,60 @@ class ContactsRepository(private val context: Context) {
             ContactSource.DAVX5 -> ContactsProvider.delete(context, contact)
         }
     }
+
+    /** Outcome of dropping one category from a set of contacts. */
+    data class CategoryRemoval(val updated: List<Contact>, val failed: Int)
+
+    /**
+     * Drops [names] from every contact in [contacts] on the backend each one came from.
+     * JMAP cards go in one batched keyword patch, DAVx5 cards through the system provider,
+     * and anything read-only is counted as failed instead of silently left behind.
+     */
+    suspend fun removeCategories(contacts: List<Contact>, names: Collection<String>): CategoryRemoval =
+        pushCategoryChange(contacts) { categories -> withoutCategories(categories, names) }
+
+    /** Renames a category on every card that carries it; the caller owns the registry. */
+    suspend fun renameCategory(contacts: List<Contact>, oldName: String, newName: String): CategoryRemoval =
+        pushCategoryChange(contacts) { categories -> renamedCategory(categories, oldName, newName) }
+
+    private suspend fun pushCategoryChange(
+        contacts: List<Contact>,
+        transform: (List<String>) -> List<String>
+    ): CategoryRemoval = withContext(Dispatchers.IO) {
+        val updated = mutableListOf<Contact>()
+        var failed = 0
+
+        val jmapTargets = contacts.filter { it.source == ContactSource.JMAP && it.jmapId != null }
+        if (jmapTargets.isNotEmpty()) {
+            val account = CalendarAccount.current(context)
+            val contactsAccountId = jmapAccountId()
+            if (account == null || contactsAccountId == null) {
+                failed += jmapTargets.size
+            } else {
+                val payload = jmapTargets.associate { it.jmapId!! to transform(it.categories) }
+                val accepted = jmap.updateKeywords(account, contactsAccountId, payload)
+                jmapTargets.forEach { contact ->
+                    val id = contact.jmapId
+                    if (accepted != null && id != null && id in accepted) {
+                        updated += contact.copy(categories = transform(contact.categories))
+                    } else {
+                        failed++
+                    }
+                }
+            }
+        }
+
+        val localTargets = contacts.filter { it.source == ContactSource.DAVX5 }
+        if (localTargets.isNotEmpty()) {
+            val providerAccount = ContactsProvider.defaultWritableAccount(context)
+            localTargets.forEach { contact ->
+                val changed = contact.copy(categories = transform(contact.categories))
+                val saved = providerAccount?.let { provider ->
+                    runCatching { ContactsProvider.upsert(context, changed, provider) }.getOrNull()
+                }
+                if (saved != null) updated += changed else failed++
+            }
+        }
+        CategoryRemoval(updated, failed)
+    }
 }

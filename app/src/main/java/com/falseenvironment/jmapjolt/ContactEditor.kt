@@ -73,7 +73,8 @@ class ContactEditor(
 
     private lateinit var emailRows: LinearLayout
     private lateinit var phoneRows: LinearLayout
-    private lateinit var categoryRow: LinearLayout
+    private lateinit var categoryPickerButton: TextView
+    private var refreshCategoryMenu: (() -> Unit)? = null
 
     private lateinit var avatarImage: ImageView
     private lateinit var avatarInitials: TextView
@@ -81,7 +82,12 @@ class ContactEditor(
 
     private var source: ContactSource = original.source
     private val selectedCategories = original.categories.toMutableSet()
-    private val customCategories = mutableListOf<String>()
+
+    /** Registry scope + shared list: seeds, saved names and what the loaded cards carry. */
+    private val categoryScope = ContactCategories.scope(activity)
+    private val categoryChoices =
+        ContactCategories.suggestions(activity, categoryScope, ContactsCache.contacts.orEmpty())
+            .toMutableList()
 
     fun show() {
         val dialog = Dialog(activity)
@@ -240,14 +246,9 @@ class ContactEditor(
         form.addView(collapsible(R.string.contacts_section_address, addressBody,
             expanded = !address.isEmpty()))
 
-        form.addView(caption(activity.getString(R.string.contacts_section_categories)))
-        categoryRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-        form.addView(android.widget.HorizontalScrollView(activity).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(categoryRow)
-        })
-        renderCategories()
-        form.addView(addButton(R.string.contacts_add_category) { promptCustomCategory() })
+        categoryPickerButton = addButton(R.string.contacts_category_pick) { showCategoriesMenu() }
+        categoryPickerButton.text = categoryButtonLabel()
+        form.addView(categoryPickerButton)
 
         notesField = notesBox(original.notes)
         val notesBody = LinearLayout(activity).apply {
@@ -677,30 +678,116 @@ class ContactEditor(
 
     // ---- categories ------------------------------------------------------------------------
 
-    private fun renderCategories() {
-        categoryRow.removeAllViews()
-        val all = (ContactCategories.DEFAULTS + customCategories + selectedCategories).distinct()
-        all.forEach { category ->
-            val selected = category in selectedCategories
-            categoryRow.addView(TextView(activity).apply {
-                text = category
-                textSize = 13f
-                setPadding(dp(14), dp(7), dp(14), dp(7))
-                setTextColor(if (selected) palette.onAccent else palette.secondaryText)
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 999 * density
-                    setColor(if (selected) palette.accent else palette.background)
-                }
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).also { it.marginEnd = dp(8) }
-                setOnClickListener {
-                    if (selected) selectedCategories -= category else selectedCategories += category
-                    renderCategories()
-                }
+    /**
+     * Assignment and category management in one menu: the accent colour marks what this
+     * contact has, and each row carries rename and delete on the right.
+     */
+    private fun showCategoriesMenu() {
+        val dialog = showCenteredDialog { dialog ->
+            val panel = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                background = categoryDialogPanel()
+                setPadding(dp(20), dp(18), dp(20), dp(10))
+            }
+            panel.addView(TextView(activity).apply {
+                text = activity.getString(R.string.contacts_category_title)
+                typeRole(TextRole.Sm)
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(palette.secondaryText)
             })
+            val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+            val scroll = ScrollView(activity).apply {
+                isVerticalScrollBarEnabled = false
+                addView(list)
+            }
+            fun render() {
+                list.removeAllViews()
+                val names = mergeCategoryNames(categoryChoices, selectedCategories)
+                names.forEach { name ->
+                    val selected = selectedCategories.any { it.equals(name, ignoreCase = true) }
+                    list.addView(LinearLayout(activity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
+                        )
+                        setOnClickListener {
+                            val existing =
+                                selectedCategories.firstOrNull { it.equals(name, ignoreCase = true) }
+                            if (existing != null) selectedCategories.remove(existing)
+                            else selectedCategories += name
+                            categoryPickerButton.text = categoryButtonLabel()
+                            render()
+                        }
+                        addView(TextView(activity).apply {
+                            text = name
+                            typeRole(TextRole.Md)
+                            setTextColor(if (selected) palette.accent else palette.text)
+                            setTypeface(
+                                typeface,
+                                if (selected) Typeface.BOLD else Typeface.NORMAL
+                            )
+                            layoutParams = LinearLayout.LayoutParams(
+                                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+                            )
+                        })
+                        addView(categoryIconButton(
+                            R.drawable.ic_lucide_pencil,
+                            R.string.contacts_category_rename,
+                            palette.secondaryText
+                        ) { promptRenameCategory(name) })
+                        addView(categoryIconButton(
+                            R.drawable.ic_lucide_trash,
+                            R.string.contacts_category_delete,
+                            palette.destructive
+                        ) { deleteCategories(listOf(name)) })
+                    })
+                }
+                scroll.layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    minOf(names.size.coerceAtLeast(1), 6) * dp(48)
+                )
+            }
+            render()
+            refreshCategoryMenu = { render() }
+            panel.addView(scroll)
+            panel.addView(addButton(R.string.contacts_category_new) { promptCustomCategory() })
+            panel.addView(LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END
+                addView(textButton(activity.getString(R.string.contacts_category_done), palette.accent) {
+                    dialog.dismiss()
+                })
+            })
+            panel
         }
+        dialog.setOnDismissListener { refreshCategoryMenu = null }
+    }
+
+    private fun categoryButtonLabel(): String =
+        if (selectedCategories.isEmpty()) {
+            activity.getString(R.string.contacts_category_pick)
+        } else {
+            activity.getString(R.string.contacts_category_pick_count, selectedCategories.size)
+        }
+
+    private fun categoryIconButton(
+        iconRes: Int,
+        descriptionRes: Int,
+        tint: Int,
+        onClick: () -> Unit
+    ): ImageView = ImageView(activity).apply {
+        setImageResource(iconRes)
+        contentDescription = activity.getString(descriptionRes)
+        imageTintList = android.content.res.ColorStateList.valueOf(tint)
+        val size = dp(48)
+        layoutParams = LinearLayout.LayoutParams(size, size)
+        val inset = dp(13)
+        setPadding(inset, inset, inset, inset)
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { onClick() }
     }
 
     private fun promptCustomCategory() {
@@ -724,9 +811,15 @@ class ContactEditor(
                 addView(textButton(activity.getString(R.string.contacts_add), palette.accent) {
                     val value = input.text.toString().trim()
                     if (value.isNotBlank()) {
-                        customCategories += value
-                        selectedCategories += value
-                        renderCategories()
+                        val canonical = canonicalCategory(categoryChoices, value)
+                        ContactCategories.remember(activity, categoryScope, canonical)
+                        if (categoryChoices.none { it.equals(canonical, ignoreCase = true) }) {
+                            categoryChoices += canonical
+                        }
+                        selectedCategories.removeAll { it.equals(canonical, ignoreCase = true) }
+                        selectedCategories += canonical
+                        categoryPickerButton.text = categoryButtonLabel()
+                        refreshCategoryMenu?.invoke()
                     }
                     dialog.dismiss()
                 })
@@ -739,6 +832,174 @@ class ContactEditor(
             lp.width = (activity.resources.displayMetrics.widthPixels * 0.85f).toInt()
             dialog.window?.attributes = lp
         }
+    }
+
+    /** Shared categories from the registry and the loaded cards, with check marks. */
+    /** Rename in place: the registry and every card that carries the name follow. */
+    private fun promptRenameCategory(category: String) {
+        val input = pillField(R.string.contacts_field_category, category)
+        showCenteredDialog { dialog ->
+            val panel = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                background = categoryDialogPanel()
+                setPadding(dp(20), dp(18), dp(20), dp(8))
+            }
+            panel.addView(TextView(activity).apply {
+                text = activity.getString(R.string.contacts_category_rename)
+                typeRole(TextRole.Sm)
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(palette.secondaryText)
+            })
+            panel.addView(input)
+            panel.addView(LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END
+                addView(textButton(activity.getString(R.string.contacts_cancel), palette.secondaryText) {
+                    dialog.dismiss()
+                })
+                addView(textButton(activity.getString(R.string.contacts_save), palette.accent) {
+                    val value = input.text.toString().trim()
+                    dialog.dismiss()
+                    when {
+                        value.isBlank() || value.equals(category, ignoreCase = true) -> Unit
+                        categoryChoices.any {
+                            !it.equals(category, ignoreCase = true) && it.equals(value, ignoreCase = true)
+                        } -> activity.showThemedSnackbar(
+                            activity.getString(R.string.contacts_category_name_taken)
+                        )
+                        else -> renameCategory(category, value)
+                    }
+                })
+            })
+            panel
+        }
+    }
+
+    private fun renameCategory(oldName: String, newName: String) {
+        val target = newName.trim()
+        val affected = ContactsCache.contacts.orEmpty().filter { contact ->
+            contact.categories.any { it.equals(oldName, ignoreCase = true) }
+        }
+        activity.lifecycleScope.launch {
+            val result =
+                if (affected.isEmpty()) ContactsRepository.CategoryRemoval(emptyList(), 0)
+                else runCatching { repository.renameCategory(affected, oldName, target) }.getOrNull()
+            if (result == null) {
+                activity.showThemedSnackbar(activity.getString(R.string.contacts_delete_failed))
+                return@launch
+            }
+            result.updated.forEach { onApplied(it) }
+            val wasAssigned = selectedCategories.any { it.equals(oldName, ignoreCase = true) }
+            ContactCategories.forget(activity, categoryScope, oldName)
+            val stored = ContactCategories.remember(activity, categoryScope, target)
+            categoryChoices.removeAll { it.equals(oldName, ignoreCase = true) }
+            if (categoryChoices.none { it.equals(stored, ignoreCase = true) }) {
+                categoryChoices += stored
+            }
+            selectedCategories.removeAll { it.equals(oldName, ignoreCase = true) }
+            if (wasAssigned) selectedCategories += stored
+            categoryPickerButton.text = categoryButtonLabel()
+            refreshCategoryMenu?.invoke()
+            activity.showThemedSnackbar(activity.getString(R.string.contacts_category_renamed))
+        }
+    }
+
+    /** One row's trash and the header trash both land here: delete from every contact. */
+    private fun deleteCategories(names: List<String>) {
+        val targets = names.map { it.trim() }.filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase(java.util.Locale.ROOT) }
+        if (targets.isEmpty()) return
+        val affected = ContactsCache.contacts.orEmpty().filter { contact ->
+            contact.categories.any { category -> targets.any { it.equals(category, ignoreCase = true) } }
+        }
+        val message =
+            if (targets.size == 1) {
+                activity.getString(
+                    R.string.contacts_category_delete_confirm, targets.first(), affected.size
+                )
+            } else {
+                activity.getString(
+                    R.string.contacts_category_delete_confirm_many, targets.size, affected.size
+                )
+            }
+        confirmCategoryDeletion(message) {
+            activity.lifecycleScope.launch {
+                val result = runCatching { repository.removeCategories(affected, targets) }.getOrNull()
+                if (result == null) {
+                    activity.showThemedSnackbar(activity.getString(R.string.contacts_delete_failed))
+                    return@launch
+                }
+                result.updated.forEach { onApplied(it) }
+                targets.forEach { ContactCategories.forget(activity, categoryScope, it) }
+                categoryChoices.removeAll { candidate -> targets.any { it.equals(candidate, true) } }
+                selectedCategories.removeAll { candidate -> targets.any { it.equals(candidate, true) } }
+                categoryPickerButton.text = categoryButtonLabel()
+                refreshCategoryMenu?.invoke()
+                if (result.failed == 0) {
+                    activity.showThemedSnackbar(
+                        activity.getString(
+                            if (targets.size == 1) R.string.contacts_category_deleted
+                            else R.string.contacts_category_deleted_many,
+                            result.updated.size
+                        )
+                    )
+                } else {
+                    activity.showThemedSnackbar(
+                        activity.getString(
+                            if (targets.size == 1) R.string.contacts_category_deleted_partial
+                            else R.string.contacts_category_deleted_partial_many,
+                            result.updated.size,
+                            result.failed
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun confirmCategoryDeletion(message: String, onConfirm: () -> Unit) {
+        showCenteredDialog { dialog ->
+            val panel = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                background = categoryDialogPanel()
+                setPadding(dp(20), dp(18), dp(20), dp(8))
+            }
+            panel.addView(TextView(activity).apply {
+                text = message
+                typeRole(TextRole.Body)
+                setTextColor(palette.text)
+            })
+            panel.addView(LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END
+                addView(textButton(activity.getString(R.string.contacts_cancel), palette.secondaryText) {
+                    dialog.dismiss()
+                })
+                addView(textButton(activity.getString(R.string.contacts_delete), palette.destructive) {
+                    dialog.dismiss()
+                    onConfirm()
+                })
+            })
+            panel
+        }
+    }
+
+    private fun showCenteredDialog(build: (Dialog) -> View): Dialog {
+        val dialog = Dialog(activity)
+        dialog.setContentView(build(dialog))
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.attributes?.let { lp ->
+            lp.width = (activity.resources.displayMetrics.widthPixels * 0.85f).toInt()
+            dialog.window?.attributes = lp
+        }
+        return dialog
+    }
+
+    private fun categoryDialogPanel(): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = 16 * density
+        setColor(palette.surface)
     }
 
     // ---- small builders --------------------------------------------------------------------

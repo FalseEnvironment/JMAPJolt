@@ -136,8 +136,3 @@ data class ContactAddress(
             .filter { it.isNotBlank() }
             .joinToString(", ")
 }
-
-/** Built-in categories offered by the editor; the user may type any other value. */
-object ContactCategories {
-    val DEFAULTS = listOf("Family", "Friends", "Colleagues")
-}
