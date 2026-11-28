@@ -377,6 +377,15 @@ internal fun MainActivity.showThemedSnackbar(
         bottomMargin = (56 * dp).toInt()
     })
 
+    // One pill at a time. They all sit at the same spot, so a burst of actions (archive,
+    // delete, move) used to leave the previous pill underneath — invisible but with its
+    // action still reachable where it stuck out. The newest message replaces it.
+    currentThemedPill?.let { previous ->
+        previous.animate().cancel()
+        (previous.parent as? ViewGroup)?.removeView(previous)
+    }
+    currentThemedPill = pill
+
     pill.alpha = 0f
     pill.translationY = 24 * dp
     pill.animate().alpha(1f).translationY(0f).setDuration(pill.scaledDuration(180))
@@ -389,7 +398,10 @@ private fun MainActivity.dismissThemedPill(pill: LinearLayout) {
     if (pill.parent == null) return
     val dp = resources.displayMetrics.density
     pill.animate().alpha(0f).translationY(24 * dp).setDuration(pill.scaledDuration(160))
-        .withEndAction { (pill.parent as? ViewGroup)?.removeView(pill) }
+        .withEndAction {
+            (pill.parent as? ViewGroup)?.removeView(pill)
+            if (currentThemedPill === pill) currentThemedPill = null
+        }
         .start()
 }
 

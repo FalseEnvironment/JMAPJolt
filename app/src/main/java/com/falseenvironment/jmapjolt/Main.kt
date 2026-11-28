@@ -205,6 +205,8 @@ class MainActivity : AppCompatActivity() {
                 override fun sizeOf(key: String, value: String): Int = value.length
             }
     internal lateinit var mailSwipeRefresh: SwipeRefreshLayout
+    /** Themed snackbar on screen; a new one replaces it instead of stacking. */
+    internal var currentThemedPill: View? = null
     internal lateinit var connectionBanner: LinearLayout
     internal lateinit var connectionBannerIcon: ImageView
     internal lateinit var connectionBannerText: TextView
@@ -424,6 +426,12 @@ class MainActivity : AppCompatActivity() {
     internal var selectedFolder: Int = R.id.nav_inbox
     internal var prevUpdateFolder: Int = -1
     internal val folderCache = FolderCache()
+    /**
+     * When each "account|folder" list was last confirmed against the server. Switching to
+     * a folder synced moments ago shows the cache instead of forcing another round trip;
+     * the poll picks up anything that changed while the folder was off screen.
+     */
+    internal val folderSyncedAt = HashMap<String, Long>()
     /**
      * Server summaries per "account|folder" for the folder currently in memory, so a delta
      * sync can rebuild the window without re-downloading summaries that did not change.
@@ -2016,7 +2024,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    internal fun startPeriodicSync(onFirstResult: (() -> Unit)? = null) {
+    internal fun startPeriodicSync(
+        onFirstResult: (() -> Unit)? = null,
+        skipInitialRefresh: Boolean = false
+    ) {
         syncJob?.cancel()
         // A superseded refresh (e.g. the user switches folder mid-pull) must not
         // leave the spinner up forever: close it out before starting the new job.
@@ -2064,6 +2075,9 @@ class MainActivity : AppCompatActivity() {
                     // Exponential backoff for consecutive failures, so a rate-limited or
                     // flapping server is not hit again every 10 seconds.
                     var consecutiveFailures = 0
+                    // Consumed on the first pass: a folder switch onto a cache that was just
+                    // confirmed does not need an immediate round trip.
+                    var skipFreshPass = skipInitialRefresh
                     // Poll only while the screen is started. In the background the
                     // UnifiedPush distributor (or the SSE service) owns delivery, and this
                     // loop used to keep probing every 10 s just because the activity was
@@ -2096,6 +2110,18 @@ class MainActivity : AppCompatActivity() {
                         }
                         while (true) {
                             var nextDelay = SYNC_POLL_INTERVAL_MS
+                            if (skipFreshPass) {
+                                skipFreshPass = false
+                                if (folderCache[currentFolderId] != null &&
+                                                isFolderFresh(currentFolderId)) {
+                                    // The folder was confirmed moments ago: show what is on
+                                    // screen and let the next poll catch anything new, instead
+                                    // of forcing a fetch on every single folder switch.
+                                    reportFirstResult()
+                                    delay(SYNC_POLL_INTERVAL_MS)
+                                    continue
+                                }
+                            }
                             try {
                                 if (folderCache[currentFolderId] == null) {
                                     status.text =
@@ -2109,6 +2135,7 @@ class MainActivity : AppCompatActivity() {
                                                 emailStatesUnchanged(allAccounts, freshStates, lastEmailStates)
                                     ) {
                                         consecutiveFailures = 0
+                                        markFolderSynced(currentFolderId)
                                         notifySyncSuccess()
                                         reportFirstResult()
                                         delay(SYNC_POLL_INTERVAL_MS)
@@ -2172,6 +2199,7 @@ class MainActivity : AppCompatActivity() {
                                         getString(R.string.status_sync_ok_empty, folderTitle, debugTs())
                                     else getString(R.string.status_sync_ok, merged.size, debugTs(), folderTitle)
                                     consecutiveFailures = 0
+                                    markFolderSynced(currentFolderId)
                                     notifySyncSuccess()
                                     reportFirstResult()
                                     delay(SYNC_POLL_INTERVAL_MS)
@@ -2183,6 +2211,7 @@ class MainActivity : AppCompatActivity() {
                                             emailStatesUnchanged(listOf(account), freshStates, lastEmailStates)
                                 ) {
                                     consecutiveFailures = 0
+                                    markFolderSynced(currentFolderId)
                                     notifySyncSuccess()
                                     reportFirstResult()
                                     delay(SYNC_POLL_INTERVAL_MS)
@@ -2317,6 +2346,7 @@ class MainActivity : AppCompatActivity() {
                                                 getString(R.string.status_sync_ok_empty, folderTitle, debugTs())
                                         else getString(R.string.status_sync_ok, fresh.size, debugTs(), folderTitle)
                                 consecutiveFailures = 0
+                                markFolderSynced(currentFolderId)
                                 notifySyncSuccess()
                                 reportFirstResult()
                             } catch (e: CancellationException) {
@@ -2397,6 +2427,24 @@ class MainActivity : AppCompatActivity() {
             ) { openOutboxEntry(stuck.first().id) }
         }
     }
+
+    /**
+     * "account|folder" identity for [folderSyncedAt]. The unified inbox merges accounts,
+     * so it gets one key of its own.
+     */
+    internal fun folderSyncKey(folderId: Int): String =
+            (if (folderId == R.id.nav_unified_inbox) "unified" else connectedAccount?.email.orEmpty()) +
+                    "|" + folderId
+
+    /** Records that the list for [folderId] currently matches the server. */
+    internal fun markFolderSynced(folderId: Int) {
+        folderSyncedAt[folderSyncKey(folderId)] = android.os.SystemClock.elapsedRealtime()
+    }
+
+    /** True when [folderId] was confirmed against the server less than [FOLDER_FRESH_MS] ago. */
+    internal fun isFolderFresh(folderId: Int): Boolean =
+            android.os.SystemClock.elapsedRealtime() -
+                    (folderSyncedAt[folderSyncKey(folderId)] ?: 0L) < FOLDER_FRESH_MS
 
     /** Cheap per-account Email state probe; a missing entry means the probe failed. */
     private suspend fun fetchEmailStates(
@@ -2653,6 +2701,8 @@ class MainActivity : AppCompatActivity() {
         // Fallback poll cadence; each tick is only a cheap Email-state probe,
         // the full refetch runs just when the state actually moved.
         private const val SYNC_POLL_INTERVAL_MS = 10_000L
+        // A folder switch onto a list confirmed more recently than this shows the cache.
+        internal const val FOLDER_FRESH_MS = 30_000L
         private const val SSE_REFRESH_DEBOUNCE_MS = 3_000L
         // A burst of swipes/stars lands within this window and produces one write.
         internal const val CACHE_SAVE_DEBOUNCE_MS = 500L
