@@ -54,4 +54,16 @@ class FaviconRootDomainTest {
     fun `single label input is returned unchanged`() {
         assertEquals("localhost", FaviconRepository.getRootDomain("localhost"))
     }
+
+    @Test
+    fun `private suffixes keep the tenant label`() {
+        assertEquals("someone.github.io", FaviconRepository.getRootDomain("someone.github.io"))
+        assertEquals("someone.github.io", FaviconRepository.getRootDomain("www.someone.github.io"))
+        assertEquals("example.blogspot.com", FaviconRepository.getRootDomain("blog.example.blogspot.com"))
+    }
+
+    @Test
+    fun `trailing dot and mixed case are normalised`() {
+        assertEquals("example.com", FaviconRepository.getRootDomain("Mail.Example.COM."))
+    }
 }

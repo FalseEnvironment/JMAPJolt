@@ -2,7 +2,16 @@ package com.falseenvironment.jmapjolt
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
+import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -10,7 +19,6 @@ import java.util.concurrent.TimeUnit
 
 object FaviconRepository {
 
-    private const val CACHE_MAX_SIZE = 1000
     private const val CACHE_TTL_MS = 14L * 24 * 60 * 60 * 1000
     private const val NEGATIVE_CACHE_TTL_MS = 24L * 60 * 60 * 1000
     private const val NEGATIVE_CACHE_MAX_SIZE = 2000
@@ -20,6 +28,12 @@ object FaviconRepository {
     // decoded edge is capped just above that: high enough to stay sharp, low enough
     // that a 512px .ico doesn't sit in memory at 512px.
     private const val MAX_ICON_PX = 192
+    // Bitmaps are the expensive part of this cache: bound it by bytes, not by count,
+    // so a thousand large icons cannot hold the whole heap.
+    private const val CACHE_MAX_BYTES = 12 * 1024 * 1024
+    private const val DISK_CACHE_MAX_BYTES = 5L * 1024 * 1024
+    // Rows scroll fast; a handful of parallel icon fetches is plenty.
+    private const val MAX_PARALLEL_FETCHES = 4
 
     // Bumped when the cache layout or the decoder semantics change. v2 decodes ICO
     // containers: v1 wrote every ICO domain into the negative cache, so those files must
@@ -38,12 +52,42 @@ object FaviconRepository {
         var sample = 1
         while (longest / (sample * 2) >= MAX_ICON_PX) sample *= 2
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
+        return scaleToMax(bitmap)
     }
 
-    private val cacheLock = Any()
-    private val cache = object : LinkedHashMap<String, CacheEntry>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: Map.Entry<String, CacheEntry>) = size > CACHE_MAX_SIZE
+    /** Scales [bitmap] down to [MAX_ICON_PX] and recycles the original when it had to. */
+    private fun scaleToMax(bitmap: Bitmap): Bitmap {
+        val longest = maxOf(bitmap.width, bitmap.height)
+        if (longest <= MAX_ICON_PX) return bitmap
+        val scale = MAX_ICON_PX.toFloat() / longest
+        val width = maxOf(1, (bitmap.width * scale).toInt())
+        val height = maxOf(1, (bitmap.height * scale).toInt())
+        val scaled = Bitmap.createScaledBitmap(bitmap, width, height, true)
+        if (scaled !== bitmap) bitmap.recycle()
+        return scaled
+    }
+
+    private val cache by lazy {
+        object : LruCache<String, CacheEntry>(CACHE_MAX_BYTES) {
+            override fun sizeOf(key: String, value: CacheEntry): Int = value.bitmap.byteCount
+        }
+    }
+
+    // One fetch per domain even when several rows ask for it while it is still running.
+    private val fetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val fetchLimiter = Semaphore(MAX_PARALLEL_FETCHES)
+    private val inFlightLock = Any()
+    private val inFlight = HashMap<String, Deferred<Bitmap?>>()
+
+    private fun fetchShared(domain: String): Deferred<Bitmap?> = synchronized(inFlightLock) {
+        inFlight[domain]?.let { return it }
+        val job = fetchScope.async { loadAndStore(domain) }
+        // Registered before anything else can observe the job: a cache hit can complete it
+        // synchronously, and the handler must be able to remove the entry safely.
+        inFlight[domain] = job
+        job.invokeOnCompletion { synchronized(inFlightLock) { inFlight.remove(domain) } }
+        job
     }
 
     private val negCacheLock = Any()
@@ -56,38 +100,61 @@ object FaviconRepository {
     fun init(cacheDir: java.io.File) {
         val dir = java.io.File(cacheDir, "favicons").also { it.mkdirs() }
         diskCacheDir = dir
-        // Drop entries from older builds and anything past its TTL: a favicon that is
-        // never requested again would otherwise stay on disk forever.
-        runCatching {
-            val now = System.currentTimeMillis()
-            dir.listFiles()?.forEach { file ->
-                val ttl = if (file.name.endsWith(".neg")) NEGATIVE_CACHE_TTL_MS else CACHE_TTL_MS
-                if (!file.name.startsWith(CACHE_PREFIX) || now - file.lastModified() > ttl) {
-                    file.delete()
+        // Sweep off the main thread: this runs from onCreate and must not delay the first
+        // frame. Expired entries and other versions go first, then the size budget is
+        // enforced by age: a favicon never requested again would otherwise stay forever.
+        fetchScope.launch {
+            runCatching {
+                val now = System.currentTimeMillis()
+                dir.listFiles()?.toList().orEmpty().forEach { file ->
+                    val ttl = if (file.name.endsWith(".neg")) NEGATIVE_CACHE_TTL_MS else CACHE_TTL_MS
+                    if (!file.name.startsWith(CACHE_PREFIX) || now - file.lastModified() > ttl) {
+                        file.delete()
+                    }
                 }
+                var total = dir.listFiles()?.sumOf { it.length() } ?: 0L
+                dir.listFiles()
+                    ?.sortedBy { it.lastModified() }
+                    ?.forEach { file ->
+                        if (total <= DISK_CACHE_MAX_BYTES) return@forEach
+                        val length = file.length()
+                        if (file.delete()) total -= length
+                    }
             }
         }
     }
 
     private fun domainToFilename(domain: String) =
-        CACHE_PREFIX + domain.replace(Regex("[^a-zA-Z0-9._-]"), "_") + ".png"
+        CACHE_PREFIX + domain.replace(Regex("[^a-zA-Z0-9._-]"), "_") + ".img"
 
     private fun readFromDisk(domain: String): CacheEntry? {
         val dir = diskCacheDir ?: return null
         val file = java.io.File(dir, domainToFilename(domain))
-        if (!file.exists()) return null
+        if (!file.isFile) return null
         val age = System.currentTimeMillis() - file.lastModified()
-        if (age > CACHE_TTL_MS) { file.delete(); return null }
-        val bitmap = BitmapFactory.decodeFile(file.absolutePath) ?: return null
+        if (age > CACHE_TTL_MS) {
+            file.delete()
+            return null
+        }
+        // The original proxy bytes are stored, so the disk copy and the network path share
+        // one decoder (PNG or ICO). A partial write from a crash decodes to null and is
+        // dropped, and the next bind fetches it again.
+        val bitmap = runCatching { decodeIcon(file.readBytes()) }.getOrNull()
+        if (bitmap == null) {
+            file.delete()
+            return null
+        }
         return CacheEntry(bitmap, System.currentTimeMillis())
     }
 
-    private fun writeToDisk(domain: String, bitmap: Bitmap) {
+    private fun writeToDisk(domain: String, bytes: ByteArray) {
         val dir = diskCacheDir ?: return
         val file = java.io.File(dir, domainToFilename(domain))
         try {
-            java.io.FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 90, it) }
-        } catch (_: Exception) { file.delete() }
+            file.writeBytes(bytes)
+        } catch (_: Exception) {
+            file.delete()
+        }
     }
 
     private fun writeNegativeToDisk(domain: String) {
@@ -457,12 +524,20 @@ object FaviconRepository {
         // .zm
         "ac.zm", "co.zm", "com.zm", "edu.zm", "gov.zm", "net.zm", "org.zm", "sch.zm",
         // .zw
-        "ac.zw", "co.zw", "gov.zw", "mil.zw", "org.zw"
+        "ac.zw", "co.zw", "gov.zw", "mil.zw", "org.zw",
+        // Private suffixes (Public Suffix List): hosting platforms where every subdomain
+        // is its own site, so the icon must come from the subdomain, not the platform.
+        "github.io", "gitlab.io", "blogspot.com", "appspot.com", "web.app",
+        "firebaseapp.com", "pages.dev", "netlify.app", "vercel.app", "herokuapp.com",
+        "azurewebsites.net", "cloudfront.net", "s3.amazonaws.com", "notion.site",
+        "webflow.io", "onrender.com", "workers.dev", "surge.sh"
     )
 
     fun getRootDomain(domain: String): String {
-        val parts = domain.split(".")
-        if (parts.size <= 2) return domain
+        val cleaned = domain.trim().trimEnd('.').lowercase(Locale.ROOT)
+        if (cleaned.isEmpty()) return cleaned
+        val parts = cleaned.split('.')
+        if (parts.size <= 2) return cleaned
         val lastTwo = parts.takeLast(2).joinToString(".")
         return if (MULTI_PART_TLDS.contains(lastTwo) && parts.size >= 3) {
             parts.takeLast(3).joinToString(".")
@@ -472,7 +547,7 @@ object FaviconRepository {
     }
 
     suspend fun fetchFavicon(rawDomain: String): Bitmap? = withContext(Dispatchers.IO) {
-        val domain = getRootDomain(rawDomain.lowercase())
+        val domain = getRootDomain(rawDomain)
 
         synchronized(negCacheLock) {
             val negTime = negativeCache[domain]
@@ -480,45 +555,64 @@ object FaviconRepository {
                 return@withContext null
             }
         }
-
-        synchronized(cacheLock) {
-            val entry = cache[domain]
-            if (entry != null && System.currentTimeMillis() - entry.fetchedAt < CACHE_TTL_MS) {
-                return@withContext entry.bitmap
-            }
-        }
-
+        cached(domain)?.let { return@withContext it }
         if (isNegativeOnDisk(domain)) return@withContext null
         readFromDisk(domain)?.let { entry ->
-            synchronized(cacheLock) { cache[domain] = entry }
+            cache.put(domain, entry)
             return@withContext entry.bitmap
+        }
+
+        // Several rows often share a sender: one fetch serves all of them, and the
+        // semaphore keeps a fast scroll from opening dozens of connections.
+        fetchShared(domain).await()
+    }
+
+    private fun cached(domain: String): Bitmap? {
+        val entry = cache.get(domain) ?: return null
+        if (System.currentTimeMillis() - entry.fetchedAt < CACHE_TTL_MS) return entry.bitmap
+        cache.remove(domain)
+        return null
+    }
+
+    /** Network + decode for one domain. Re-checks the caches: the fetch may have queued. */
+    private suspend fun loadAndStore(domain: String): Bitmap? {
+        cached(domain)?.let { return it }
+        if (isNegativeOnDisk(domain)) return null
+        readFromDisk(domain)?.let { entry ->
+            cache.put(domain, entry)
+            return entry.bitmap
         }
 
         // Only the DuckDuckGo proxy is queried. Fetching https://<domain>/favicon.ico
         // directly would hand the sender the user's IP and confirm the address is
         // live the moment the message shows up in the list — a read receipt.
         // The proxy answers with PNG or a real ICO container depending on the site.
-        when (val result = fetchBytes("https://icons.duckduckgo.com/ip3/$domain.ico")) {
+        val result = fetchLimiter.withPermit {
+            withContext(Dispatchers.IO) {
+                fetchBytes("https://icons.duckduckgo.com/ip3/$domain.ico")
+            }
+        }
+        return when (result) {
             // Transport problem (offline, timeout): nothing was learned about the icon,
             // so do not remember a negative and retry on a later bind.
-            FetchResult.Error -> return@withContext null
+            FetchResult.Error -> null
             FetchResult.Missing -> {
                 markMissing(domain)
-                return@withContext null
+                null
             }
             is FetchResult.Ok -> {
                 if (result.bytes.size < 10) {
                     markMissing(domain)
-                    return@withContext null
+                    return null
                 }
-                val bitmap = decodeIcon(result.bytes)
+                val bitmap = runCatching { decodeIcon(result.bytes) }.getOrNull()
                 if (bitmap == null) {
                     markMissing(domain)
-                    return@withContext null
+                    return null
                 }
-                synchronized(cacheLock) { cache[domain] = CacheEntry(bitmap, System.currentTimeMillis()) }
-                writeToDisk(domain, bitmap)
-                return@withContext bitmap
+                cache.put(domain, CacheEntry(bitmap, System.currentTimeMillis()))
+                writeToDisk(domain, result.bytes)
+                bitmap
             }
         }
     }
@@ -545,14 +639,7 @@ object FaviconRepository {
     private fun pixelsToBitmap(frame: IcoFrame.Pixels): Bitmap? {
         if (frame.width <= 0 || frame.height <= 0) return null
         val full = Bitmap.createBitmap(frame.argb, frame.width, frame.height, Bitmap.Config.ARGB_8888)
-        val longest = maxOf(frame.width, frame.height)
-        if (longest <= MAX_ICON_PX) return full
-        val scale = MAX_ICON_PX.toFloat() / longest
-        val width = maxOf(1, (frame.width * scale).toInt())
-        val height = maxOf(1, (frame.height * scale).toInt())
-        val scaled = Bitmap.createScaledBitmap(full, width, height, true)
-        if (scaled !== full) full.recycle()
-        return scaled
+        return scaleToMax(full)
     }
 
     // Short-fuse variant of the shared stack: an icon is decoration, so it never
@@ -576,7 +663,7 @@ object FaviconRepository {
         if (!urlString.startsWith("https://")) return FetchResult.Missing
         val request = Request.Builder()
             .url(urlString)
-            .header("User-Agent", "Mozilla/5.0")
+            .header("User-Agent", "JmapJolt/${BuildConfig.VERSION_NAME}")
             .get()
             .build()
         return try {
