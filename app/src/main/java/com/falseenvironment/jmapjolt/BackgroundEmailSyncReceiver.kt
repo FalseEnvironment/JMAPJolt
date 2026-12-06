@@ -50,6 +50,7 @@ class BackgroundEmailSyncReceiver {
                     // it; clear it, keep going, and fail the whole pass only if none worked.
                     if (!AuthError.isAuthFailure(e)) throw e
                     authFailure = e
+                    SessionExpiredNotification.show(context)
                     if (account.authType == AuthType.OAUTH) {
                         OAuthTokenStore.clear(context, account.email)
                     }

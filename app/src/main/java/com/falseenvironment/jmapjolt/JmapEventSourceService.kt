@@ -184,6 +184,7 @@ class JmapEventSourceService : Service() {
     private fun handleAuthFailure(account: JMapClient.ConnectedAccount) {
         Log.w(TAG, "SSE credentials rejected for ${LogRedact.email(account.email)} — stopping this loop")
         if (account.authType == AuthType.OAUTH) OAuthTokenStore.clear(this, account.email)
+        SessionExpiredNotification.show(this)
         sendBroadcast(
             Intent(ACTION_AUTH_FAILED)
                 .setPackage(packageName)

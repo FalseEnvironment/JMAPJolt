@@ -66,6 +66,7 @@ class EmailSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 // A rejected credential never heals with another run: stop the periodic
                 // fallback instead of retrying every 15 minutes until the app is opened.
                 Log.w(TAG, "Credentials rejected (${e::class.java.simpleName}); no retry")
+                SessionExpiredNotification.show(applicationContext)
                 clearRejectedOAuthTokens()
                 // A per-account push worker must not tear down the fallback that still
                 // serves the other accounts; only the all-accounts periodic pass does.

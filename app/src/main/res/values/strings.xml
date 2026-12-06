@@ -19,6 +19,8 @@
     <string name="oauth_error_no_browser">No browser is available to open the sign-in page.</string>
     <string name="oauth_error_exchange">Sign-in could not be completed. Please try again.</string>
     <string name="oauth_session_expired">Your session expired. Sign in again to continue.</string>
+    <string name="session_expired_title">Session expired</string>
+    <string name="session_expired_channel">Session status</string>
     <string name="status_initial">Enter your credentials to continue.</string>
     <string name="status_idle">Idle…</string>
     <string name="status_connecting">[%1$s] Connecting to JMAP…</string>

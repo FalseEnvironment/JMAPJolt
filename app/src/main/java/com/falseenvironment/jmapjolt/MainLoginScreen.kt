@@ -129,8 +129,10 @@ internal fun MainActivity.finishLogin(result: JMapClient.ConnectResult, server: 
     val account = result.connectedAccount ?: return
     connectedAccount = account
     currentAccountEmail = account.email
-    // A fresh sign-in lifts the stop on this account's SSE listener.
+    // A fresh sign-in lifts the stop on this account's SSE listener and clears the
+    // background "session expired" notification.
     sseAuthFailed.remove(account.email)
+    SessionExpiredNotification.cancel(this)
     loadLabels()
     persistConnectedAccount(account, server)
     renderAccountHeader()
@@ -286,6 +288,7 @@ internal suspend fun MainActivity.handleOAuthReauth(error: Throwable): Boolean {
  * prefilled. Used when the server rejects the credentials on any path (sync or SSE).
  */
 internal fun MainActivity.expireSession(account: JMapClient.ConnectedAccount) {
+    SessionExpiredNotification.cancel(this)
     syncJob?.cancel()
     connectedAccount = null
     showLoginScreen()
