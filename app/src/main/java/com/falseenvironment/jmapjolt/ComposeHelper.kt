@@ -50,6 +50,12 @@ internal fun MainActivity.setupComposeView() {
     topBarSendButton.setOnClickListener { performSend() }
 
     composeBodyInput.addTextChangedListener(FormatTextWatcher(this))
+    composeBodyInput.selectionListener = {
+        // Typing also moves the caret: keep the armed formats while a change is in
+        // flight, and only mirror the real text when the user actually moves.
+        if (!composeEditInProgress && !composeSelfEdit) syncFormatsAtCursor()
+        updateFormatButtonStates()
+    }
     buildFormatToolbar()
 
     // One inline input per recipient row: Enter (or any separator) commits the
@@ -953,10 +959,11 @@ internal fun MainActivity.saveDraftFromCompose() {
         val staged = withContext(Dispatchers.IO) {
             runCatching { stageAttachments(this@saveDraftFromCompose, outgoingAttachments) }
         }
+        val plainBody = Html.fromHtml(body, Html.FROM_HTML_MODE_LEGACY).toString().trim()
         val realId = if (staged.isSuccess) {
             jmapClient.saveDraft(
                 accountToUse, to, subject, body, "text/html",
-                staged.getOrThrow().attachments, cc, bcc
+                staged.getOrThrow().attachments, cc, bcc, plainBody
             )
         } else {
             Log.e(MainActivity.TAG, "Could not stage draft attachments", staged.exceptionOrNull())

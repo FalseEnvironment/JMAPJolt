@@ -300,7 +300,7 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var composeBccInput: EditText
     internal lateinit var composeContactsButton: ImageView
     internal lateinit var composeSubjectInput: EditText
-    internal lateinit var composeBodyInput: EditText
+    internal lateinit var composeBodyInput: ComposeBodyEditText
     internal lateinit var formatToolbar: LinearLayout
     internal lateinit var formatToolbarRow: LinearLayout
     internal lateinit var composeAttachButton: ImageView
@@ -309,11 +309,19 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var attachmentChipDivider: View
     internal val activeFormats = mutableSetOf<String>()
     internal val formatButtons = mutableMapOf<String, View>()
+    // Idle/active backgrounds per toolbar button, built once per compose session.
+    internal val formatButtonBackgrounds = mutableMapOf<String, Pair<android.graphics.drawable.Drawable, android.graphics.drawable.Drawable>>()
+    // Formats captured by the format painter; null when the tool is off.
+    internal var formatPainterFormats: Set<String>? = null
+    internal var formatPainterSticky = false
     // List mode for the compose editor: 0 = none, 1 = bullet, 2 = numbered.
     internal var composeListMode = 0
     internal var composeListNextNumber = 1
     // Guards the body TextWatcher against re-entrancy during programmatic list edits.
     internal var composeSelfEdit = false
+    // True between beforeTextChanged and afterTextChanged, so caret moves inside a
+    // keystroke do not overwrite the formats armed for the text being typed.
+    internal var composeEditInProgress = false
 
     data class AttachmentData(val uri: Uri, val name: String, val mimeType: String, val size: Long)
     internal val pendingAttachments = mutableListOf<AttachmentData>()

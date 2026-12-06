@@ -178,6 +178,8 @@
     <string name="send_action_discard">Discard</string>
     <string name="send_outbox_stuck">%1$d email(s) not sent. Tap to review.</string>
     <string name="compose_sending">Sending email…</string>
+    <string name="compose_format_painter_copied">Format copied. Select the target, then tap the painter again.</string>
+    <string name="compose_format_painter_sticky">Format painter stays on. Tap it again to stop.</string>
     <string name="mailbox_refreshing">[%1$s] Refreshing mailbox…</string>
     <string name="settings_unifiedpush_disabled">UnifiedPush disabled.</string>
     <string name="settings_unifiedpush_registered">[%1$s] UnifiedPush OK — distributor: %2$s</string>

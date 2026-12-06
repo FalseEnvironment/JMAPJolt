@@ -1,9 +1,13 @@
 package com.falseenvironment.jmapjolt
 
+import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
@@ -12,6 +16,7 @@ import android.text.Html
 import android.text.Layout
 import android.text.Spannable
 import android.text.TextWatcher
+import android.util.AttributeSet
 import android.util.Log
 import android.text.style.AlignmentSpan
 import android.text.style.BulletSpan
@@ -43,26 +48,70 @@ import kotlinx.coroutines.launch
  * headings and lists. Sending, drafts and recipient handling stay in ComposeHelper.
  */
 
+/** Reports caret moves so the formatting toolbar reflects the paragraph under it. */
+internal class ComposeBodyEditText @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null
+) : EditText(context, attrs) {
+    var selectionListener: (() -> Unit)? = null
+
+    override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+        super.onSelectionChanged(selStart, selEnd)
+        selectionListener?.invoke()
+    }
+}
+
+/** Toolbar icon buttons: 48dp targets, rounded active pill and a themed ripple. */
 internal fun MainActivity.buildFormatToolbar() {
     formatToolbar.removeAllViews()
     formatButtons.clear()
+    formatButtonBackgrounds.clear()
+    formatPainterFormats = null
+    formatPainterSticky = false
     val dp = resources.displayMetrics.density
     val iconTint = tokens.textSecondary
-    val dividerColor = tokens.divider
+    val corner = 12 * dp
+
+    fun shape(fill: Int) = GradientDrawable().apply {
+        this.shape = GradientDrawable.RECTANGLE
+        cornerRadius = corner
+        setColor(fill)
+    }
+
+    // One pair per button: a rounded ripple for idle, an accentSoft pill + ripple
+    // for active. Built per view so two buttons never animate the same drawable.
+    fun backgrounds(): Pair<Drawable, Drawable> {
+        val ripple = ColorStateList.valueOf(tokens.stateLayer(0.12f))
+        val idle = RippleDrawable(
+            ripple, ColorDrawable(Color.TRANSPARENT), shape(Color.WHITE)
+        )
+        val active = RippleDrawable(
+            ripple, shape(tokens.accentSoft(currentAccentColor.toColorInt())), shape(Color.WHITE)
+        )
+        return idle to active
+    }
+
+    fun register(key: String, view: View) {
+        val pair = backgrounds()
+        view.background = pair.first
+        formatButtons[key] = view
+        formatButtonBackgrounds[key] = pair
+        formatToolbar.addView(view)
+    }
 
     fun imgBtn(key: String, drawableRes: Int) {
         val v = ImageView(this).apply {
             setImageResource(drawableRes)
             imageTintList = ColorStateList.valueOf(iconTint)
-            val size = (40 * dp).toInt()
-            val pad  = (8 * dp).toInt()
-            layoutParams = LinearLayout.LayoutParams(size, LinearLayout.LayoutParams.MATCH_PARENT)
+            val size = (48 * dp).toInt()
+            val pad  = (12 * dp).toInt()
+            layoutParams = LinearLayout.LayoutParams(size, size)
             setPadding(pad, pad, pad, pad)
             scaleType = ImageView.ScaleType.FIT_CENTER
             isClickable = true; isFocusable = true
             setOnClickListener { toggleFormat(key) }
         }
-        formatButtons[key] = v; formatToolbar.addView(v)
+        register(key, v)
     }
 
     fun txtBtn(key: String, label: String) {
@@ -70,53 +119,53 @@ internal fun MainActivity.buildFormatToolbar() {
             text = label; typeRole(TextRole.Xs)
             setTextColor(iconTint)
             setTypeface(null, Typeface.BOLD)
-            val hPad = (10 * dp).toInt()
-            setPadding(hPad, 0, hPad, 0)
+            setPadding(0, 0, 0, 0)
+            minWidth = (48 * dp).toInt()
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT)
+                LinearLayout.LayoutParams.WRAP_CONTENT, (48 * dp).toInt())
             isClickable = true; isFocusable = true
             setOnClickListener { toggleFormat(key) }
         }
-        formatButtons[key] = v; formatToolbar.addView(v)
-    }
-
-    fun divider() {
-        val v = View(this).apply {
-            val vPad = (8 * dp).toInt()
-            layoutParams = LinearLayout.LayoutParams((1 * dp).toInt(), LinearLayout.LayoutParams.MATCH_PARENT)
-                .also { it.setMargins(4, vPad, 4, vPad) }
-            setBackgroundColor(dividerColor)
-        }
-        formatToolbar.addView(v)
+        register(key, v)
     }
 
     imgBtn("bold",    R.drawable.ic_format_bold_24dp)
     imgBtn("italic",  R.drawable.ic_format_italic_24dp)
     imgBtn("under",   R.drawable.ic_format_underlined_24dp)
     imgBtn("strike",  R.drawable.ic_strikethrough_s_24dp)
-    divider()
     txtBtn("h1", "H1")
     txtBtn("h2", "H2")
-    divider()
     imgBtn("bullet",  R.drawable.ic_format_list_bulleted_24dp)
     imgBtn("number",  R.drawable.ic_format_list_numbered_24dp)
-    divider()
     imgBtn("link",    R.drawable.ic_link_24dp)
-    divider()
     imgBtn("align_l", R.drawable.ic_format_align_left_24dp)
     imgBtn("align_c", R.drawable.ic_format_align_center_24dp)
     imgBtn("align_r", R.drawable.ic_format_align_right_24dp)
+    imgBtn("painter", R.drawable.ic_lucide_paintbrush)
+    // Long-press pins the painter on, so it can be applied to several selections.
+    formatButtons["painter"]?.setOnLongClickListener {
+        armFormatPainterSticky()
+        true
+    }
 }
 
 internal fun MainActivity.updateFormatButtonStates() {
     val activeTint = ColorStateList.valueOf(tokens.accentOnGround(currentAccentColor.toColorInt()))
     val inactiveTint = ColorStateList.valueOf(tokens.textSecondary)
+    val paragraphAlign = currentParagraphAlignment()
     for ((key, view) in formatButtons) {
         val on = when (key) {
             "bullet" -> composeListMode == 1
             "number" -> composeListMode == 2
+            "painter" -> formatPainterFormats != null
+            "align_l" -> paragraphAlign == Layout.Alignment.ALIGN_NORMAL
+            "align_c" -> paragraphAlign == Layout.Alignment.ALIGN_CENTER
+            "align_r" -> paragraphAlign == Layout.Alignment.ALIGN_OPPOSITE
             else -> key in activeFormats
+        }
+        formatButtonBackgrounds[key]?.let { (idle, active) ->
+            view.background = if (on) active else idle
         }
         when (view) {
             is ImageView -> view.imageTintList = if (on) activeTint else inactiveTint
@@ -129,8 +178,11 @@ internal fun MainActivity.toggleFormat(key: String) {
     when (key) {
         "bold", "italic", "under", "strike" -> {
             val sel = getBodySelection()
-            if (sel != null) applyCharFormat(key, sel.first, sel.second)
-            else {
+            if (sel != null) {
+                applyCharFormat(key, sel.first, sel.second)
+                syncFormatsAtCursor()
+                updateFormatButtonStates()
+            } else {
                 if (key in activeFormats) activeFormats.remove(key) else activeFormats.add(key)
                 updateFormatButtonStates()
             }
@@ -143,6 +195,7 @@ internal fun MainActivity.toggleFormat(key: String) {
         "align_l" -> setComposeAlignment(Layout.Alignment.ALIGN_NORMAL)
         "align_c" -> setComposeAlignment(Layout.Alignment.ALIGN_CENTER)
         "align_r" -> setComposeAlignment(Layout.Alignment.ALIGN_OPPOSITE)
+        "painter" -> toggleFormatPainter()
     }
 }
 
@@ -287,22 +340,99 @@ private fun MainActivity.removeListMarkerFromCurrentLine() {
     } finally { composeSelfEdit = false }
 }
 
-/** Re-applies the active paragraph alignment to the current paragraph. */
-internal fun MainActivity.applyActiveParagraphFormats() {
+/**
+ * The paragraph containing [pos]: its start and the offset just past its newline.
+ * A trailing newline belongs to the paragraph it closes; an empty line between two
+ * newlines is its own paragraph.
+ */
+internal fun paragraphRangeOf(text: CharSequence, pos: Int): Pair<Int, Int> {
+    val p = pos.coerceIn(0, text.length)
+    val start = text.toString().lastIndexOf('\n', p - 1) + 1
+    val nl = text.toString().indexOf('\n', p)
+    return Pair(start, if (nl < 0) text.length else nl + 1)
+}
+
+private fun MainActivity.paragraphRangeAt(pos: Int): Pair<Int, Int> =
+    paragraphRangeOf(composeBodyInput.text, pos)
+
+/** Alignment of the paragraph holding the caret, so the toolbar shows that line's state. */
+internal fun MainActivity.currentParagraphAlignment(): Layout.Alignment {
     val text = composeBodyInput.text
     val (s, pe) = currentParagraphBounds()
-    if (s < 0 || pe <= s) return
+    return text.getSpans(s, pe, AlignmentSpan::class.java).lastOrNull()?.alignment
+        ?: Layout.Alignment.ALIGN_NORMAL
+}
 
-    val align = when {
-        "align_c" in activeFormats -> Layout.Alignment.ALIGN_CENTER
-        "align_r" in activeFormats -> Layout.Alignment.ALIGN_OPPOSITE
-        "align_l" in activeFormats -> Layout.Alignment.ALIGN_NORMAL
-        else -> null
+private fun isParagraphBoundary(text: CharSequence, pos: Int): Boolean =
+    pos <= 0 || pos >= text.length || text[pos - 1] == '\n'
+
+/**
+ * Removes alignment spans overlapping [start, end) but keeps whatever falls outside.
+ * A span can cover several paragraphs — or spill into the next line after an edit —
+ * and clearing it wholesale erased the alignment of the neighbouring line.
+ */
+private fun MainActivity.clearAlignmentInside(start: Int, end: Int) {
+    val text = composeBodyInput.text
+    val overlapping = text.getSpans(start, end, AlignmentSpan::class.java)
+    if (overlapping.isEmpty()) return
+    val pieces = overlapping.map {
+        Triple(text.getSpanStart(it), text.getSpanEnd(it), it.alignment)
     }
-    text.getSpans(s, pe, AlignmentSpan::class.java).forEach { text.removeSpan(it) }
-    if (align != null) {
+    overlapping.forEach { text.removeSpan(it) }
+    for ((s0, e0, align) in pieces) {
+        if (s0 in 0 until start && isParagraphBoundary(text, s0)) {
+            text.setSpan(AlignmentSpan.Standard(align), s0, start, Spannable.SPAN_PARAGRAPH)
+        }
+        if (e0 > end && e0 <= text.length && isParagraphBoundary(text, e0)) {
+            text.setSpan(AlignmentSpan.Standard(align), end, e0, Spannable.SPAN_PARAGRAPH)
+        }
+    }
+}
+
+/**
+ * Keeps the current paragraph's own alignment covering text typed at its end.
+ * Reads the span from the paragraph, never a toolbar-global value: that used to leak
+ * the last chosen alignment onto every line the user typed in.
+ */
+internal fun MainActivity.reapplyParagraphAlignment() {
+    val text = composeBodyInput.text
+    val (s, pe) = currentParagraphBounds()
+    val spans = text.getSpans(s, pe, AlignmentSpan::class.java)
+    if (spans.isEmpty()) return
+    // The span closest to this paragraph: one that starts earlier may be spilling
+    // in from the line above and still carries the alignment being continued here.
+    val align = spans.maxByOrNull { text.getSpanStart(it) }!!.alignment
+    composeSelfEdit = true
+    try {
+        clearAlignmentInside(s, pe)
         text.setSpan(AlignmentSpan.Standard(align), s, pe, Spannable.SPAN_PARAGRAPH)
-    }
+    } finally { composeSelfEdit = false }
+}
+
+/**
+ * A new paragraph inherits the alignment of the one it came from, including when the
+ * user splits a paragraph in two: the first half keeps its span, the second gets one.
+ */
+internal fun MainActivity.inheritParagraphAlignment(newlinePos: Int) {
+    val text = composeBodyInput.text
+    if (newlinePos < 0 || newlinePos >= text.length) return
+    val prevStart = text.toString().lastIndexOf('\n', newlinePos - 1) + 1
+    val prevSpans = text.getSpans(prevStart, newlinePos + 1, AlignmentSpan::class.java)
+    if (prevSpans.isEmpty()) return
+    val align = prevSpans.maxByOrNull { text.getSpanStart(it) }!!.alignment
+    val newStart = newlinePos + 1
+    // Both halves go through the tested range helper: a paragraph span that ends on
+    // the newline instead of past it makes SpannableStringBuilder throw.
+    val (prevParaStart, prevParaEnd) = paragraphRangeAt(prevStart)
+    val (_, newEnd) = paragraphRangeAt(newStart)
+    composeSelfEdit = true
+    try {
+        clearAlignmentInside(prevParaStart, newEnd)
+        if (prevParaEnd > prevParaStart) {
+            text.setSpan(AlignmentSpan.Standard(align), prevParaStart, prevParaEnd, Spannable.SPAN_PARAGRAPH)
+        }
+        text.setSpan(AlignmentSpan.Standard(align), newStart, newEnd, Spannable.SPAN_PARAGRAPH)
+    } finally { composeSelfEdit = false }
 }
 
 /** Centered rounded dialog (app style) asking for display text + URL, then inserts an anchor. */
@@ -400,33 +530,155 @@ internal fun MainActivity.showLinkDialog() {
     }
 }
 
-/** On/off alignment toggle (radio: left / center / right). */
+/**
+ * Applies an alignment to every paragraph touched by the caret. It never toggles the
+ * current alignment off: clicking "center" on an already-centered line is a no-op,
+ * and clicking it on another line applies it there instead of clearing the old one.
+ */
 internal fun MainActivity.setComposeAlignment(alignment: Layout.Alignment) {
-    val key = when (alignment) {
-        Layout.Alignment.ALIGN_CENTER -> "align_c"
-        Layout.Alignment.ALIGN_OPPOSITE -> "align_r"
-        else -> "align_l"
-    }
-    if (key in activeFormats) activeFormats.remove(key)
-    else {
-        activeFormats.removeAll(listOf("align_l", "align_c", "align_r"))
-        activeFormats.add(key)
-    }
-    applyActiveParagraphFormats()
+    val text = composeBodyInput.text
+    val (s, pe) = currentParagraphBounds()
+    composeSelfEdit = true
+    try {
+        clearAlignmentInside(s, pe)
+        if (alignment != Layout.Alignment.ALIGN_NORMAL) {
+            var p = s
+            while (p <= pe) {
+                val (ps, pEnd) = paragraphRangeAt(p)
+                text.setSpan(AlignmentSpan.Standard(alignment), ps, pEnd, Spannable.SPAN_PARAGRAPH)
+                if (pEnd >= pe || pEnd >= text.length) break
+                p = pEnd
+            }
+        }
+    } finally { composeSelfEdit = false }
     updateFormatButtonStates()
+}
+
+private val CHAR_FORMAT_KEYS = listOf("bold", "italic", "under", "strike", "h1", "h2")
+
+/** Selection when there is one, otherwise the run the caret is typing at the end of. */
+private fun MainActivity.formatQueryRange(): Pair<Int, Int> {
+    val len = composeBodyInput.text?.length ?: 0
+    val selS = composeBodyInput.selectionStart.coerceIn(0, len)
+    val selE = composeBodyInput.selectionEnd.coerceIn(selS, len)
+    return when {
+        selE > selS -> selS to selE
+        selS > 0 -> (selS - 1) to selS
+        else -> 0 to len.coerceAtMost(1)
+    }
+}
+
+private fun MainActivity.charFormatsIn(from: Int, to: Int): Set<String> {
+    val text = composeBodyInput.text ?: return emptySet()
+    val styles = text.getSpans(from, to, StyleSpan::class.java)
+    val sizes = text.getSpans(from, to, RelativeSizeSpan::class.java)
+    val formats = mutableSetOf<String>()
+    if (styles.any { it.style == Typeface.BOLD }) formats.add("bold")
+    if (styles.any { it.style == Typeface.ITALIC }) formats.add("italic")
+    if (text.getSpans(from, to, UnderlineSpan::class.java).isNotEmpty()) formats.add("under")
+    if (text.getSpans(from, to, StrikethroughSpan::class.java).isNotEmpty()) formats.add("strike")
+    if (sizes.any { it.sizeChange == 1.8f }) formats.add("h1")
+    if (sizes.any { it.sizeChange == 1.4f }) formats.add("h2")
+    return formats
+}
+
+/**
+ * Mirrors the formatting where the caret sits, so the toolbar describes the text
+ * instead of the last button pressed.
+ */
+internal fun MainActivity.syncFormatsAtCursor() {
+    val (from, to) = formatQueryRange()
+    activeFormats.removeAll(CHAR_FORMAT_KEYS)
+    activeFormats.addAll(charFormatsIn(from, to))
+}
+
+/**
+ * Format painter: the first tap copies the formatting at the caret/selection, the
+ * second tap paints it onto the selected text, removing formats the source lacks.
+ */
+internal fun MainActivity.toggleFormatPainter() {
+    val captured = formatPainterFormats
+    if (captured == null) {
+        val (from, to) = formatQueryRange()
+        formatPainterFormats = charFormatsIn(from, to)
+        formatPainterSticky = false
+        updateFormatButtonStates()
+        showThemedSnackbar(getString(R.string.compose_format_painter_copied))
+        return
+    }
+    val (s, e) = getBodySelection() ?: Pair(-1, -1)
+    if (e <= s) {
+        // No target: tapping the button again cancels the tool.
+        formatPainterFormats = null
+        formatPainterSticky = false
+    } else {
+        applyPaintedFormats(captured, s, e)
+        syncFormatsAtCursor()
+        if (!formatPainterSticky) formatPainterFormats = null
+    }
+    updateFormatButtonStates()
+}
+
+/** Long-press: capture now and keep painting until the button is tapped again. */
+internal fun MainActivity.armFormatPainterSticky() {
+    val (from, to) = formatQueryRange()
+    formatPainterFormats = charFormatsIn(from, to)
+    formatPainterSticky = true
+    updateFormatButtonStates()
+    showThemedSnackbar(getString(R.string.compose_format_painter_sticky))
+}
+
+private fun MainActivity.applyPaintedFormats(formats: Set<String>, s: Int, e: Int) {
+    if (e <= s) return
+    val text = composeBodyInput.text
+    composeSelfEdit = true
+    try {
+        text.getSpans(s, e, StyleSpan::class.java)
+            .filter { it.style == Typeface.BOLD || it.style == Typeface.ITALIC }
+            .forEach { text.removeSpan(it) }
+        text.getSpans(s, e, UnderlineSpan::class.java).forEach { text.removeSpan(it) }
+        text.getSpans(s, e, StrikethroughSpan::class.java).forEach { text.removeSpan(it) }
+        text.getSpans(s, e, RelativeSizeSpan::class.java)
+            .filter { it.sizeChange == 1.8f || it.sizeChange == 1.4f }
+            .forEach { text.removeSpan(it) }
+
+        val heading = when {
+            "h1" in formats -> 1.8f
+            "h2" in formats -> 1.4f
+            else -> null
+        }
+        if (heading != null) {
+            text.setSpan(RelativeSizeSpan(heading), s, e, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.setSpan(StyleSpan(Typeface.BOLD), s, e, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        } else if ("bold" in formats) {
+            text.setSpan(StyleSpan(Typeface.BOLD), s, e, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        if ("italic" in formats) {
+            text.setSpan(StyleSpan(Typeface.ITALIC), s, e, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        if ("under" in formats) {
+            text.setSpan(UnderlineSpan(), s, e, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        if ("strike" in formats) {
+            text.setSpan(StrikethroughSpan(), s, e, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    } finally { composeSelfEdit = false }
 }
 
 internal class FormatTextWatcher(private val activity: MainActivity) : TextWatcher {
     private var insertStart = -1
     private var insertCount = 0
     private var newlineInserted = false
-    override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
+    override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {
+        activity.composeEditInProgress = true
+    }
     override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
         insertStart = if (before == 0 && count > 0) start else -1
         insertCount = count
         newlineInserted = before == 0 && count == 1 && start < s.length && s[start] == '\n'
     }
     override fun afterTextChanged(s: Editable) {
+        activity.composeEditInProgress = false
         if (activity.composeSelfEdit) return
         // List continuation: pressing Enter inside an active list emits the next marker.
         if (newlineInserted && activity.composeListMode != 0) {
@@ -434,8 +686,10 @@ internal class FormatTextWatcher(private val activity: MainActivity) : TextWatch
             handleListNewline(s, insertStart)
             return
         }
-        if (insertStart < 0 || activity.activeFormats.isEmpty()) return
-        val iS = insertStart; val iE = insertStart + insertCount; insertStart = -1
+        if (insertStart < 0) return
+        val iS = insertStart; val iE = insertStart + insertCount
+        val wasNewline = newlineInserted
+        insertStart = -1; newlineInserted = false
         val af = activity.activeFormats
         if ("bold"   in af) s.setSpan(StyleSpan(Typeface.BOLD),   iS, iE, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         if ("italic" in af) s.setSpan(StyleSpan(Typeface.ITALIC), iS, iE, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -448,11 +702,8 @@ internal class FormatTextWatcher(private val activity: MainActivity) : TextWatch
             s.setSpan(RelativeSizeSpan(1.4f), iS, iE, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
             s.setSpan(StyleSpan(Typeface.BOLD), iS, iE, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        // Re-apply paragraph alignment now that the line has content.
-        if ("align_l" in af || "align_c" in af || "align_r" in af) {
-            activity.composeSelfEdit = true
-            try { activity.applyActiveParagraphFormats() } finally { activity.composeSelfEdit = false }
-        }
+        if (wasNewline) activity.inheritParagraphAlignment(iS)
+        activity.reapplyParagraphAlignment()
     }
 
     private fun handleListNewline(s: Editable, newlinePos: Int) {

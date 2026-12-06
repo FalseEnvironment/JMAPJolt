@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.text.Html
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -447,9 +448,10 @@ class EmailSendWorker(
 
         val attempt = OutboxStore.markAttempt(dir, OutboxState.SENDING, null)
         EmailSender.notifySending(applicationContext, request.to, dir)
+        val plainBody = Html.fromHtml(request.bodyHtml, Html.FROM_HTML_MODE_LEGACY).toString().trim()
         val outcome = JMapClient(applicationContext)
             .sendEmail(account, request.to, request.subject, request.bodyHtml, "text/html",
-                attachments, request.cc, request.bcc)
+                attachments, request.cc, request.bcc, plainBody)
         val message = outcome.error?.takeIf { it.isNotBlank() } ?: "Failed to send email"
 
         if (outcome.success) {

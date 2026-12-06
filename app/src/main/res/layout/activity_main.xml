@@ -760,7 +760,7 @@
                         android:background="@null"
                         android:hint="Subject"
                         android:inputType="text"
-                        android:textSize="@dimen/text_body" />
+                        android:textSize="@dimen/text_lg" />
                 </LinearLayout>
 
                 <View android:layout_width="match_parent" android:layout_height="1dp" android:tag="token:divider" />
@@ -880,7 +880,7 @@
                 <View android:layout_width="match_parent" android:layout_height="1dp" android:tag="token:divider" />
 
                 <!-- Message body -->
-                <EditText
+                <com.falseenvironment.jmapjolt.ComposeBodyEditText
                     android:id="@+id/composeBodyInput"
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
@@ -889,6 +889,7 @@
                     android:gravity="top|start"
                     android:hint="Message"
                     android:inputType="textMultiLine|textNoSuggestions"
+                    android:lineSpacingMultiplier="1.15"
                     android:paddingStart="16dp"
                     android:paddingEnd="16dp"
                     android:paddingTop="14dp"

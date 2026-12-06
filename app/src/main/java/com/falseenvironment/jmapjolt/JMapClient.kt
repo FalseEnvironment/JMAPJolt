@@ -1406,7 +1406,8 @@ class JMapClient(private val context: Context) {
         bodyContentType: String = "text/plain",
         attachments: List<Attachment> = emptyList(),
         ccEmailAddress: String = "",
-        bccEmailAddress: String = ""
+        bccEmailAddress: String = "",
+        plainTextAlternative: String? = null
     ): SendOutcome = withContext(Dispatchers.IO) {
         val client = newClient(connectedAccount)
         client.use { jmapClient ->
@@ -1497,13 +1498,16 @@ class JMapClient(private val context: Context) {
                     .map { EmailAddress.builder().email(it).build() }
                 val fromAddress = EmailAddress.builder().email(identity.email).name(identity.name).build()
 
+                val isHtml = bodyContentType.equals("text/html", ignoreCase = true)
+                val plainAlternative = plainTextAlternative?.takeIf { isHtml && it.isNotBlank() }
                 val bodyPartId = "body1"
-                val textBodyPart = EmailBodyPart.builder()
+                val bodyPart = EmailBodyPart.builder()
                     .partId(bodyPartId)
                     .type(bodyContentType)
                     .build()
-
-                val bodyValues = mapOf(bodyPartId to rs.ltt.jmap.common.entity.EmailBodyValue.builder().value(bodyText).build())
+                val bodyValues = mutableMapOf(
+                    bodyPartId to rs.ltt.jmap.common.entity.EmailBodyValue.builder().value(bodyText).build()
+                )
 
                 val emailBuilder = Email.builder()
                     .from(fromAddress)
@@ -1512,12 +1516,22 @@ class JMapClient(private val context: Context) {
                     .also { b -> ccAddresses.forEach { b.cc(it) } }
                     .also { b -> bccAddresses.forEach { b.bcc(it) } }
                     .mailboxIds(mailboxIds)
-                    .bodyValues(bodyValues)
-                if (bodyContentType.equals("text/html", ignoreCase = true)) {
-                    emailBuilder.htmlBody(textBodyPart)
+                if (isHtml) {
+                    emailBuilder.htmlBody(bodyPart)
+                    // Alternate plain-text view: JMAP clients that cannot render HTML
+                    // still get a readable body instead of an empty message.
+                    if (plainAlternative != null) {
+                        val plainPartId = "body2"
+                        bodyValues[plainPartId] =
+                            rs.ltt.jmap.common.entity.EmailBodyValue.builder().value(plainAlternative).build()
+                        emailBuilder.textBody(
+                            EmailBodyPart.builder().partId(plainPartId).type("text/plain").build()
+                        )
+                    }
                 } else {
-                    emailBuilder.textBody(textBodyPart)
+                    emailBuilder.textBody(bodyPart)
                 }
+                emailBuilder.bodyValues(bodyValues)
                 val email = emailBuilder
                     .also { b -> if (attachmentParts.isNotEmpty()) b.attachments(attachmentParts) }
                     .build()
@@ -1595,7 +1609,8 @@ class JMapClient(private val context: Context) {
         bodyContentType: String = "text/html",
         attachments: List<Attachment> = emptyList(),
         ccEmailAddress: String = "",
-        bccEmailAddress: String = ""
+        bccEmailAddress: String = "",
+        plainTextAlternative: String? = null
     ): String? = withContext(Dispatchers.IO) {
         val client = newClient(connectedAccount)
         client.use { jmapClient ->
@@ -1637,12 +1652,16 @@ class JMapClient(private val context: Context) {
                 } else emptyList()
 
                 val fromAddress = EmailAddress.builder().email(identity.email).name(identity.name).build()
+                val isHtml = bodyContentType.equals("text/html", ignoreCase = true)
+                val plainAlternative = plainTextAlternative?.takeIf { isHtml && it.isNotBlank() }
                 val bodyPartId = "body1"
-                val textBodyPart = EmailBodyPart.builder()
+                val bodyPart = EmailBodyPart.builder()
                     .partId(bodyPartId)
                     .type(bodyContentType)
                     .build()
-                val bodyValues = mapOf(bodyPartId to rs.ltt.jmap.common.entity.EmailBodyValue.builder().value(bodyText).build())
+                val bodyValues = mutableMapOf(
+                    bodyPartId to rs.ltt.jmap.common.entity.EmailBodyValue.builder().value(bodyText).build()
+                )
 
                 val emailBuilder = Email.builder()
                     .from(fromAddress)
@@ -1651,7 +1670,6 @@ class JMapClient(private val context: Context) {
                     .keyword("\$draft", true)
                     .keyword("\$seen", true)
                     .receivedAt(java.time.Instant.now())
-                    .bodyValues(bodyValues)
                 toEmailAddress.split(",")
                     .map { it.trim() }
                     .filter { it.isNotBlank() }
@@ -1664,11 +1682,20 @@ class JMapClient(private val context: Context) {
                     .map { it.trim() }
                     .filter { it.isNotBlank() }
                     .forEach { emailBuilder.bcc(EmailAddress.builder().email(it).build()) }
-                if (bodyContentType.equals("text/html", ignoreCase = true)) {
-                    emailBuilder.htmlBody(textBodyPart)
+                if (isHtml) {
+                    emailBuilder.htmlBody(bodyPart)
+                    if (plainAlternative != null) {
+                        val plainPartId = "body2"
+                        bodyValues[plainPartId] =
+                            rs.ltt.jmap.common.entity.EmailBodyValue.builder().value(plainAlternative).build()
+                        emailBuilder.textBody(
+                            EmailBodyPart.builder().partId(plainPartId).type("text/plain").build()
+                        )
+                    }
                 } else {
-                    emailBuilder.textBody(textBodyPart)
+                    emailBuilder.textBody(bodyPart)
                 }
+                emailBuilder.bodyValues(bodyValues)
                 if (attachmentParts.isNotEmpty()) emailBuilder.attachments(attachmentParts)
                 val email = emailBuilder.build()
 
