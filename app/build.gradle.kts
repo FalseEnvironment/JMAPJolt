@@ -115,6 +115,9 @@ kotlin {
 
 dependencies {
     implementation("androidx.appcompat:appcompat:1.8.0")
+    // startUpWebView: the first WebView pays engine startup on the calling thread, so
+    // warm it on an executor instead of in onCreate.
+    implementation("androidx.webkit:webkit:1.18.0")
     implementation("com.google.android.material:material:1.14.0")
     implementation("androidx.viewpager2:viewpager2:1.1.0")
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.2.0")

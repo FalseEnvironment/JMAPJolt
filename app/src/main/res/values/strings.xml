@@ -353,4 +353,5 @@
     <string name="empty_search">No emails match your search</string>
     <string name="empty_search_hint">Try a different word, or search all folders.</string>
     <string name="detail_renderer_gone">The message renderer stopped. Tap to reload.</string>
+    <string name="detail_webview_unavailable">This device can\'t display message content.</string>
 </resources>

@@ -193,6 +193,13 @@ class MainActivity : AppCompatActivity() {
     internal var detailSwipeAnimating = false
     internal val prefetchingIds = mutableSetOf<String>()
     internal lateinit var detailWebView: android.webkit.WebView
+    // Async WebView startup: the WebView is built only once the engine is warm, so
+    // launch never pays its constructor on the main thread.
+    internal var detailWebViewStartupDone = false
+    internal var detailWebViewStartupFailed = false
+    internal var pendingDetailEmail: DisplayEmail? = null
+    internal var pendingDetailFromSwipe = false
+    internal fun hasDetailWebView(): Boolean = this::detailWebView.isInitialized
     // Shown in place of the body when the WebView renderer dies; tapping reloads.
     internal var detailRetryView: android.widget.TextView? = null
     // Preview panel that slides in with the finger during detail swipes,
@@ -776,11 +783,8 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        // Purge the WebView disk cache: detail views run with LOAD_NO_CACHE, but
-        // caches accumulated before that (or by other WebView writes) linger forever.
-        // Instantiating a WebView costs 100-300 ms, so this runs once ever, and
-        // after the first frame rather than inline in onCreate.
-        purgeWebViewCacheOnce()
+        // The one-shot WebView disk-cache purge runs after the async WebView startup:
+        // instantiating the first WebView here would pay engine startup on the main thread.
         // One-time cleanup of the legacy flat JSON cache (replaced by the Room store), plus
         // the attachments staged for other apps, which are only needed while the share or
         // open is in flight.
@@ -1201,6 +1205,16 @@ class MainActivity : AppCompatActivity() {
     /** Opens a pending widget email when its account is active and the message is loaded. */
 
     internal fun showEmailDetail(email: DisplayEmail, fromSwipe: Boolean = false) {
+        if (detailWebViewStartupFailed) {
+            showThemedSnackbar(getString(R.string.detail_webview_unavailable))
+            return
+        }
+        if (!ensureDetailWebView()) {
+            // The engine is still warming: open this message as soon as it is ready.
+            pendingDetailEmail = email
+            pendingDetailFromSwipe = fromSwipe
+            return
+        }
         // Opening a message from search results must put the search keyboard away right
         // away: the query and results stay loaded behind the detail, so back returns to
         // them instead of first swallowing a press to dismiss the IME.
@@ -1995,10 +2009,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * One-shot WebView disk cache purge, posted past the first frame. The flag is
-     * versioned so a future cleanup can re-run by bumping the key.
+     * One-shot WebView disk cache purge. Runs after the async engine startup, so the
+     * throwaway instance does not pay that cost on the main thread. The flag is versioned
+     * so a future cleanup can re-run by bumping the key.
      */
-    private fun purgeWebViewCacheOnce() {
+    internal fun purgeWebViewCacheOnce() {
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         if (prefs.getBoolean(KEY_WEBVIEW_CACHE_CLEARED, false)) return
         window.decorView.post {

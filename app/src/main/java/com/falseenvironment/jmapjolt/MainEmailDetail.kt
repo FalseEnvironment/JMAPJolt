@@ -62,6 +62,11 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.toColorInt
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewOutcomeReceiver
+import androidx.webkit.WebViewStartUpConfig
+import androidx.webkit.WebViewStartUpResult
+import androidx.webkit.WebViewStartupException
 import androidx.core.view.GravityCompat
 import androidx.core.widget.CompoundButtonCompat
 import androidx.drawerlayout.widget.DrawerLayout
@@ -270,9 +275,6 @@ internal fun MainActivity.setupEmailDetailView() {
     })
 
 
-    val act = this
-    detailWebView = buildDetailWebView()
-    detailBody.addView(detailWebView)
     // Weighted spacer: when the body is shorter than the viewport (fillViewport stretches
     // detailBody to viewport height) this absorbs the slack and pushes the attachment
     // footer to the bottom. For tall bodies there is no slack, so attachments follow content.
@@ -303,6 +305,73 @@ internal fun MainActivity.setupEmailDetailView() {
     emailDetailContainer.addView(detailScroll)
     emailDetailContainer.addView(headerWrap)
     mailboxContainer.addView(emailDetailContainer)
+    startDetailWebViewStartup()
+}
+
+/**
+ * Warms the WebView engine on a background thread. The instance itself is built on the
+ * main thread only after the callback, so launch never pays the first-WebView startup.
+ */
+private fun MainActivity.startDetailWebViewStartup() {
+    val worker = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "webview-startup").apply { isDaemon = true }
+    }
+    val executor = java.util.concurrent.Executor { task ->
+        worker.execute {
+            try {
+                task.run()
+            } catch (e: Throwable) {
+                // The library submits its startup task unguarded: an uncaught throw
+                // here would kill the process on devices with no usable provider.
+                runOnUiThread { onDetailWebViewStartupFailed(e) }
+            }
+        }
+    }
+    try {
+        WebViewCompat.startUpWebView(
+            applicationContext,
+            WebViewStartUpConfig.Builder(executor).build(),
+            object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
+                override fun onResult(result: WebViewStartUpResult) {
+                    runOnUiThread {
+                        detailWebViewStartupDone = true
+                        purgeWebViewCacheOnce()
+                        val pending = pendingDetailEmail
+                        pendingDetailEmail = null
+                        if (pending != null) showEmailDetail(pending, pendingDetailFromSwipe)
+                    }
+                }
+
+                override fun onError(error: WebViewStartupException) {
+                    runOnUiThread { onDetailWebViewStartupFailed(error) }
+                }
+            },
+        )
+    } catch (e: Throwable) {
+        onDetailWebViewStartupFailed(e)
+    }
+}
+
+private fun MainActivity.onDetailWebViewStartupFailed(error: Throwable) {
+    if (detailWebViewStartupFailed) return
+    detailWebViewStartupFailed = true
+    pendingDetailEmail = null
+    Log.w(MainActivity.TAG, "WebView startup failed (${error::class.java.simpleName})")
+    if (mailboxContainer.visibility == View.VISIBLE) {
+        showThemedSnackbar(getString(R.string.detail_webview_unavailable))
+    }
+}
+
+/**
+ * Creates the body WebView on first use. The engine has been warmed asynchronously, so
+ * this is only the per-instance cost.
+ */
+internal fun MainActivity.ensureDetailWebView(): Boolean {
+    if (hasDetailWebView()) return true
+    if (!detailWebViewStartupDone) return false
+    detailWebView = buildDetailWebView()
+    detailBody.addView(detailWebView, 0)
+    return true
 }
 
 /**
@@ -1181,8 +1250,10 @@ internal fun MainActivity.moveDetailEmail(email: DisplayEmail) {
 internal fun MainActivity.closeEmailDetail() {
     markSeenJob?.cancel()
     // Hard-clear WebView immediately so next open starts blank
-    detailWebView.stopLoading()
-    detailWebView.loadEmailHtml("")
+    if (hasDetailWebView()) {
+        detailWebView.stopLoading()
+        detailWebView.loadEmailHtml("")
+    }
     currentDetailEmail = null
     emailDetailContainer.animateScreenOutBack()
     mailSwipeRefresh.visibility = View.VISIBLE
