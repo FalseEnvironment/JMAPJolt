@@ -271,22 +271,7 @@ internal fun MainActivity.setupEmailDetailView() {
 
 
     val act = this
-    detailWebView = android.webkit.WebView(this).apply {
-        layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        setBackgroundColor(getThemeBackgroundColor())
-        overScrollMode = View.OVER_SCROLL_NEVER
-        isNestedScrollingEnabled = false
-        settings.setSupportZoom(true)
-        settings.builtInZoomControls = true
-        settings.displayZoomControls = false
-        EmailWebView.harden(this, { EmailWebView.isImageLoadingEnabled(act) }, act::showLinkConfirmationDialog, onPageFinished = {
-            // Late layout changes (fonts, images) can leave a wrap_content measure stale;
-            // asking for one more pass after the page is done keeps the body tall enough.
-            post { requestLayout() }
-        })
-    }
+    detailWebView = buildDetailWebView()
     detailBody.addView(detailWebView)
     // Weighted spacer: when the body is shorter than the viewport (fillViewport stretches
     // detailBody to viewport height) this absorbs the slack and pushes the attachment
@@ -320,6 +305,98 @@ internal fun MainActivity.setupEmailDetailView() {
     mailboxContainer.addView(emailDetailContainer)
 }
 
+/**
+ * Builds the detail body WebView. Kept in one place so a renderer death can replace the
+ * dead instance with an identical one instead of reusing it.
+ */
+internal fun MainActivity.buildDetailWebView(): android.webkit.WebView {
+    val act = this
+    return android.webkit.WebView(this).apply {
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        setBackgroundColor(getThemeBackgroundColor())
+        overScrollMode = View.OVER_SCROLL_NEVER
+        isNestedScrollingEnabled = false
+        settings.setSupportZoom(true)
+        settings.builtInZoomControls = true
+        settings.displayZoomControls = false
+        EmailWebView.harden(
+            this,
+            { EmailWebView.isImageLoadingEnabled(act) },
+            act::showLinkConfirmationDialog,
+            onPageFinished = {
+                detailRetryView?.visibility = View.GONE
+                // Late layout changes (fonts, images) can leave a wrap_content measure
+                // stale; one more pass after the page is done keeps the body tall enough.
+                post { requestLayout() }
+            },
+            onRendererGone = { act.onDetailRendererGone() },
+        )
+    }
+}
+
+/**
+ * The renderer is dead: that instance is unusable, so drop it and put a fresh one in the
+ * same slot. The body shows a tap-to-reload row until the user asks for the page again.
+ */
+private fun MainActivity.onDetailRendererGone() {
+    val dead = detailWebView
+    (dead.parent as? ViewGroup)?.removeView(dead)
+    dead.destroy()
+    detailWebView = buildDetailWebView()
+    detailBody.addView(detailWebView, 0)
+    showDetailRendererRetry()
+}
+
+private fun MainActivity.showDetailRendererRetry() {
+    val view = detailRetryView ?: run {
+        val pad = (24 * resources.displayMetrics.density).toInt()
+        TextView(this).apply {
+            text = getString(R.string.detail_renderer_gone)
+            setTextColor(tokens.accentOnGround(currentAccentColor.toColorInt()))
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setPadding(pad, pad, pad, pad)
+            isClickable = true
+            isFocusable = true
+            background = ContextCompat.getDrawable(
+                this@showDetailRendererRetry,
+                android.R.attr.selectableItemBackground
+            )
+            setOnClickListener { retryDetailWebView() }
+        }.also {
+            detailRetryView = it
+            detailBody.addView(it, 1, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+    }
+    view.visibility = View.VISIBLE
+    view.announceForAccessibility(view.text)
+}
+
+private fun MainActivity.retryDetailWebView() {
+    detailRetryView?.visibility = View.GONE
+    val email = currentDetailEmail ?: return
+    detailWebView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+    detailWebView.loadEmailHtml(detailHtml(email))
+}
+
+/** Same rule for the swipe preview: destroy the dead pair and let the next swipe rebuild it. */
+private fun MainActivity.onPreviewRendererGone() {
+    detailPreviewWebView?.let { dead ->
+        (dead.parent as? ViewGroup)?.removeView(dead)
+        dead.destroy()
+    }
+    detailPreviewWebView = null
+    detailPreviewPanel?.let { panel ->
+        (panel.parent as? ViewGroup)?.removeView(panel)
+    }
+    detailPreviewPanel = null
+    detailPreviewKey = null
+}
+
 internal fun MainActivity.detailSwipeTarget(forward: Boolean): DisplayEmail? {
     val current = currentDetailEmail ?: return null
     val idx = emails.indexOfFirst { it.id == current.id }
@@ -333,7 +410,11 @@ internal fun MainActivity.ensureDetailPreviewPanel(): LinearLayout {
     val wv = android.webkit.WebView(this).apply {
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         overScrollMode = View.OVER_SCROLL_NEVER
-        EmailWebView.harden(this, { EmailWebView.isImageLoadingEnabled(act) })
+        EmailWebView.harden(
+            this,
+            { EmailWebView.isImageLoadingEnabled(act) },
+            onRendererGone = { act.onPreviewRendererGone() },
+        )
     }
     val panel = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL

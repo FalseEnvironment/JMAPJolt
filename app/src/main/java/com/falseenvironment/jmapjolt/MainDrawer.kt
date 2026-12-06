@@ -268,9 +268,9 @@ internal fun MainActivity.bindDrawerNavigation() {
         // only lists mail destinations.
         if (composeContainer.visibility == View.VISIBLE) hideCompose()
         // Remember the folder being left so back returns there instead of the inbox.
+        // navigateToRoot shows the mailbox, which already refreshes the list and posts
+        // the drawer rebuild.
         navigateToRoot(RootDestination.Folder(item.itemId))
-        applyFolderFilterAndRefresh()
-        navigationView.post { rebuildDrawerMenu() }
         drawerLayout.closeDrawer(GravityCompat.START)
         true
     }

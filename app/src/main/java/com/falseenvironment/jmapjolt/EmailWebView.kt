@@ -1,6 +1,8 @@
 package com.falseenvironment.jmapjolt
 
 import android.content.Context
+import android.util.Log
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -22,6 +24,7 @@ import java.io.ByteArrayInputStream
  * out, over HTTPS.
  */
 internal object EmailWebView {
+    private const val TAG = "EmailWebView"
     const val BASE_URL = "https://jmapjolt.invalid/email/"
 
     fun harden(
@@ -29,6 +32,7 @@ internal object EmailWebView {
         loadImages: () -> Boolean,
         onLink: ((String) -> Unit)? = null,
         onPageFinished: (() -> Unit)? = null,
+        onRendererGone: (() -> Unit)? = null,
     ) {
         wv.settings.apply {
             // Only the trusted fit script runs: the sanitized HTML cannot carry a
@@ -54,7 +58,7 @@ internal object EmailWebView {
             cacheMode = WebSettings.LOAD_NO_CACHE
             blockNetworkImage = !loadImages()
         }
-        wv.webViewClient = GuardedClient(loadImages, onLink, onPageFinished)
+        wv.webViewClient = GuardedClient(loadImages, onLink, onPageFinished, onRendererGone)
         // A body WebView is laid out at its full content height inside a
         // NestedScrollView. If it takes focus on tap, Android scrolls both the
         // WebView and the outer ScrollView to reveal the focused link — the whole
@@ -73,7 +77,17 @@ internal object EmailWebView {
         private val loadImages: () -> Boolean,
         private val onLink: ((String) -> Unit)?,
         private val onPageFinished: (() -> Unit)?,
+        private val onRendererGone: (() -> Unit)?,
     ) : WebViewClient() {
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            // The default returns false and lets Android kill the whole app with the
+            // renderer. Keep the process alive and let the host replace the dead view:
+            // an instance whose renderer is gone must not be reused or reloaded.
+            Log.w(TAG, "WebView renderer gone (crashed=${detail.didCrash()})")
+            onRendererGone?.invoke()
+            return true
+        }
 
         override fun onPageFinished(view: WebView, url: String?) {
             onPageFinished?.invoke()

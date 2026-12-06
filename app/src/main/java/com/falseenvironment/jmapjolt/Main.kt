@@ -193,6 +193,8 @@ class MainActivity : AppCompatActivity() {
     internal var detailSwipeAnimating = false
     internal val prefetchingIds = mutableSetOf<String>()
     internal lateinit var detailWebView: android.webkit.WebView
+    // Shown in place of the body when the WebView renderer dies; tapping reloads.
+    internal var detailRetryView: android.widget.TextView? = null
     // Preview panel that slides in with the finger during detail swipes,
     // showing the adjacent email's content instead of an empty gap.
     internal var detailPreviewPanel: LinearLayout? = null
@@ -1121,8 +1123,11 @@ class MainActivity : AppCompatActivity() {
         loginBackBtn.visibility = View.GONE
         hideCalendarScreen()
         hideContactsScreen()
+        // Switching folder or tab while mail is already on screen must not fade the
+        // list out and back in: that is what read as the screen flickering on load.
+        val wasOnMail = mailboxContainer.visibility == View.VISIBLE
         mailboxContainer.visibility = View.VISIBLE
-        mailboxContainer.animateScreenInBack()
+        if (!wasOnMail) mailboxContainer.animateScreenInBack()
         emailDetailContainer.visibility = View.GONE
         mailSwipeRefresh.visibility = View.VISIBLE
         fabCompose.animateFabIn()
