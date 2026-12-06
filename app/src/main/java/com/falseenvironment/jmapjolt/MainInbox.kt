@@ -106,7 +106,7 @@ internal fun MainActivity.setupInfiniteScroll(layoutManager: LinearLayoutManager
     emailsRecyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
         override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
             // The last page came back short: the folder holds nothing more.
-            if (dy <= 0 || isLoadingMore || reachedFolderEnd) return
+            if (dy <= 0 || isLoadingMore || (!isSearchActive && reachedFolderEnd)) return
 
             val lastVisible = layoutManager.findLastVisibleItemPosition()
             if (lastVisible >= emails.size - MainActivity.LOAD_MORE_THRESHOLD) {
@@ -152,7 +152,7 @@ internal suspend fun MainActivity.fetchFolderPage(
  * limit: page five used to re-download the four pages already on screen.
  */
 internal fun MainActivity.loadNextEmailPage() {
-    if (isSearchActive) { isLoadingMore = false; return }
+    if (isSearchActive) { loadNextSearchPage(); return }
     if (DemoInbox.isEnabled(this)) { isLoadingMore = false; return }
     val account = connectedAccount ?: run { isLoadingMore = false; return }
     val folderId = selectedFolder

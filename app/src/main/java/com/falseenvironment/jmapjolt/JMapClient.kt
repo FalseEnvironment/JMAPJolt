@@ -286,7 +286,9 @@ class JMapClient(private val context: Context) {
         mailboxId: String? = null,
         keyword: String? = null,
         excludeRoles: List<String> = emptyList(),
-        limit: Long = DEFAULT_EMAIL_LIMIT
+        limit: Long = DEFAULT_EMAIL_LIMIT,
+        position: Long = 0,
+        anchorId: String? = null
     ): List<EmailSummary> = withContext(Dispatchers.IO) {
         val client = newClient(connectedAccount)
         client.use { jmapClient ->
@@ -309,7 +311,14 @@ class JMapClient(private val context: Context) {
                 .accountId(accountId)
                 .filter(filter)
                 .sort(arrayOf(rs.ltt.jmap.common.entity.Comparator("receivedAt", false)))
-                .position(0)
+                .apply {
+                    if (anchorId != null) {
+                        anchor(anchorId)
+                        anchorOffset(1)
+                    } else {
+                        position(position)
+                    }
+                }
                 .limit(limit)
                 .build()
 

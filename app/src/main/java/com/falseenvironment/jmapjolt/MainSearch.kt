@@ -168,6 +168,8 @@ internal fun MainActivity.deactivateSearch() {
     searchJob = null
     searchGeneration++
     serverSearchShown = false
+    searchHasMore = false
+    isLoadingMore = false
     setDrawerIndicator(true)
     searchInput.text.clear()
     searchInput.visibility = View.GONE
@@ -349,6 +351,8 @@ internal fun MainActivity.scheduleServerSearch(query: String) {
     searchJob?.cancel()
     searchJob = null
     serverSearchShown = false
+    searchHasMore = false
+    isLoadingMore = false
     val generation = ++searchGeneration
     val account = connectedAccount ?: return
     val text = query.trim()
@@ -381,7 +385,8 @@ internal fun MainActivity.scheduleServerSearch(query: String) {
 private suspend fun MainActivity.searchOnServer(
     account: JMapClient.ConnectedAccount,
     text: String,
-    scope: Int?
+    scope: Int?,
+    anchorId: String? = null
 ): List<JMapClient.EmailSummary>? {
     val role = when (scope) {
         R.id.nav_inbox -> "inbox"
@@ -391,14 +396,15 @@ private suspend fun MainActivity.searchOnServer(
         else -> null
     }
     return when {
-        scope == null -> jmapClient.searchEmails(account, text)
+        scope == null -> jmapClient.searchEmails(account, text, anchorId = anchorId)
         scope == R.id.nav_favourite -> jmapClient.searchEmails(
-            account, text, keyword = "\$flagged", excludeRoles = listOf("trash", "junk")
+            account, text, keyword = "\$flagged", excludeRoles = listOf("trash", "junk"),
+            anchorId = anchorId
         )
         role != null -> resolveMailboxIdByRole(account, role)
-            ?.let { jmapClient.searchEmails(account, text, mailboxId = it) }
+            ?.let { jmapClient.searchEmails(account, text, mailboxId = it, anchorId = anchorId) }
         else -> scope.let { subfolderNavIds[it] }
-            ?.let { jmapClient.searchEmails(account, text, mailboxId = it) }
+            ?.let { jmapClient.searchEmails(account, text, mailboxId = it, anchorId = anchorId) }
     }
 }
 
@@ -407,11 +413,23 @@ private fun MainActivity.applyServerSearchResults(
     scope: Int?
 ) {
     val account = connectedAccount ?: return
-    // Keep the cached row where one exists: it may already carry the body and the
-    // optimistic seen/star state; server rows fill in everything outside the window.
+    val rows = serverSearchRows(summaries, scope, account.email)
+    serverSearchShown = true
+    searchHasMore = summaries.size >= JMapClient.DEFAULT_EMAIL_LIMIT
+    isLoadingMore = false
+    setVisibleEmails(rows)
+    updateEmptyState()
+}
+
+/** Server rows, keeping the cached copy where one exists (body and optimistic state). */
+private fun MainActivity.serverSearchRows(
+    summaries: List<JMapClient.EmailSummary>,
+    scope: Int?,
+    accountEmail: String
+): List<DisplayEmail> {
     val localById = searchSourceEmails().associateBy { it.id }
-    val rows = summaries.map { summary ->
-        val row = localById[summary.id] ?: summary.toDisplayEmail(account.email)
+    return summaries.map { summary ->
+        val row = localById[summary.id] ?: summary.toDisplayEmail(accountEmail)
         if (scope != null) {
             row.originFolderId = scope
         } else if (row.originFolderId == 0) {
@@ -422,9 +440,54 @@ private fun MainActivity.applyServerSearchResults(
         row.isThreadMoreRow = false
         row
     }.distinctBy { it.id }
-    serverSearchShown = true
-    setVisibleEmails(rows)
-    updateEmptyState()
+}
+
+/** Loads the next page of the active server search, appending to the visible rows. */
+internal fun MainActivity.loadNextSearchPage() {
+    if (!serverSearchShown || isLoadingMore || !searchHasMore) {
+        isLoadingMore = false
+        return
+    }
+    val account = connectedAccount ?: run { isLoadingMore = false; return }
+    val text = searchInput.text?.toString()?.trim().orEmpty()
+    val anchorId = emails.lastOrNull()?.id
+    if (text.length < 2 || anchorId == null) {
+        isLoadingMore = false
+        return
+    }
+    val scope = searchScope
+    val generation = searchGeneration
+    isLoadingMore = true
+    lifecycleScope.launch {
+        val page = try {
+            searchOnServer(account, text, scope, anchorId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(MainActivity.TAG, "Search page failed (${e::class.java.simpleName})")
+            null
+        }
+        if (page == null ||
+            generation != searchGeneration ||
+            !isSearchActive ||
+            searchScope != scope ||
+            connectedAccount?.email != account.email ||
+            searchInput.text?.toString()?.trim() != text
+        ) {
+            isLoadingMore = false
+            return@launch
+        }
+        if (page.size < JMapClient.DEFAULT_EMAIL_LIMIT) searchHasMore = false
+        val known = emails.mapTo(HashSet()) { it.id }
+        val rows = serverSearchRows(page, scope, account.email).filterNot { it.id in known }
+        if (rows.isNotEmpty()) {
+            val start = emails.size
+            emails.addAll(rows)
+            emailAdapter.notifyItemRangeInserted(start, rows.size)
+            updateEmptyState()
+        }
+        isLoadingMore = false
+    }
 }
 
 /** Best-effort drawer id for a result found outside the selected scope. */

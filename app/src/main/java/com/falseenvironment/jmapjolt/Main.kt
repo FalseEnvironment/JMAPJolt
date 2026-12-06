@@ -467,6 +467,7 @@ class MainActivity : AppCompatActivity() {
     internal var searchJob: Job? = null
     internal var searchGeneration = 0
     internal var serverSearchShown = false
+    internal var searchHasMore = false
     internal var currentSettingsSection: SettingsSection = SettingsSection.ROOT
     internal var currentTheme: String = "gray"
     internal val selectedEmails = mutableSetOf<String>()
