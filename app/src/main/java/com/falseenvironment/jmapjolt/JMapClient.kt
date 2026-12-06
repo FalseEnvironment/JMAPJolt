@@ -60,7 +60,9 @@ class JMapClient(private val context: Context) {
         val bccEmail: String = "",
         val attachments: List<EmailAttachmentInfo> = emptyList(),
         val keywords: Set<String> = emptySet(),
-        val threadId: String = ""
+        val threadId: String = "",
+        /** Every mailbox this email is in; used to tag server search results with a folder. */
+        val mailboxIds: Set<String> = emptySet()
     )
 
     /** The parts of a server-side PushSubscription needed to reap this device's leftovers. */
@@ -271,6 +273,110 @@ class JMapClient(private val context: Context) {
             }
 
             emptyList()
+        }
+    }
+
+    /**
+     * Server-side search: JMAP `Email/query` with a `text` filter, optionally narrowed to
+     * one mailbox or one keyword. Newest first, one page.
+     */
+    suspend fun searchEmails(
+        connectedAccount: ConnectedAccount,
+        query: String,
+        mailboxId: String? = null,
+        keyword: String? = null,
+        excludeRoles: List<String> = emptyList(),
+        limit: Long = DEFAULT_EMAIL_LIMIT
+    ): List<EmailSummary> = withContext(Dispatchers.IO) {
+        val client = newClient(connectedAccount)
+        client.use { jmapClient ->
+            val session = jmapClient.getSession().get(12, TimeUnit.SECONDS)
+            val accountId = session.getPrimaryAccount(MailAccountCapability::class.java)
+                ?: return@withContext emptyList()
+
+            val excludeIds = excludeRoles.flatMap { role ->
+                queryMailboxIds(jmapClient, accountId, JSONObject().put("role", role))
+            }.distinct().toTypedArray()
+
+            val filter = rs.ltt.jmap.common.entity.filter.EmailFilterCondition.builder()
+                .text(query)
+                .also { if (!mailboxId.isNullOrBlank()) it.inMailbox(mailboxId) }
+                .also { if (keyword != null) it.hasKeyword(keyword) }
+                .also { if (excludeIds.isNotEmpty()) it.inMailboxOtherThan(excludeIds) }
+                .build()
+
+            val queryCall = rs.ltt.jmap.common.method.call.email.QueryEmailMethodCall.builder()
+                .accountId(accountId)
+                .filter(filter)
+                .sort(arrayOf(rs.ltt.jmap.common.entity.Comparator("receivedAt", false)))
+                .position(0)
+                .limit(limit)
+                .build()
+
+            val ids = jmapClient.call(queryCall).get()
+                .getMain(rs.ltt.jmap.common.method.response.email.QueryEmailMethodResponse::class.java)
+                .ids
+            if (ids.isNullOrEmpty()) return@withContext emptyList()
+
+            readEmailSummaries(
+                jmapClient,
+                accountId,
+                ids,
+                arrayOf(
+                    "id", "threadId", "subject", "from", "to", "preview",
+                    "keywords", "receivedAt", "attachments", "mailboxIds"
+                )
+            )
+        }
+    }
+
+    /** Reads the requested properties for [ids] and maps them to list rows. */
+    private fun readEmailSummaries(
+        jmapClient: JmapClient,
+        accountId: String,
+        ids: Array<String>,
+        properties: Array<String>
+    ): List<EmailSummary> {
+        val getCall = rs.ltt.jmap.common.method.call.email.GetEmailMethodCall.builder()
+            .accountId(accountId)
+            .ids(ids)
+            .properties(properties)
+            .build()
+        val getResponse = jmapClient.call(getCall).get()
+            .getMain(rs.ltt.jmap.common.method.response.email.GetEmailMethodResponse::class.java)
+
+        return getResponse.list.map { email ->
+            val fromEmail = email.from?.firstOrNull()?.email ?: ""
+            val fromName = SenderName.clean(email.from?.firstOrNull()?.name)
+            val toEmail = email.to?.firstOrNull()?.email ?: ""
+            val isSeen = email.keywords?.containsKey("\$seen") == true
+            val isStarred = email.keywords?.containsKey("\$flagged") == true
+
+            val atts = email.attachments?.mapNotNull { part ->
+                val blobId = part.blobId ?: return@mapNotNull null
+                EmailAttachmentInfo(
+                    blobId = blobId,
+                    name = part.name ?: "attachment",
+                    mimeType = part.type ?: "application/octet-stream",
+                    size = part.size ?: 0L
+                )
+            } ?: emptyList()
+
+            EmailSummary(
+                id = email.id,
+                subject = email.subject ?: "(No Subject)",
+                from = if (fromName.isNotBlank()) fromName else fromEmail,
+                fromEmail = fromEmail,
+                preview = PreviewText.clean(email.preview),
+                seen = isSeen,
+                isStarred = isStarred,
+                receivedAt = email.receivedAt?.toEpochMilli() ?: 0L,
+                toEmail = toEmail,
+                attachments = atts,
+                keywords = customKeywords(email.keywords),
+                threadId = email.threadId ?: "",
+                mailboxIds = email.mailboxIds?.filterValues { it }?.keys ?: emptySet()
+            )
         }
     }
 
@@ -718,46 +824,12 @@ class JMapClient(private val context: Context) {
 
         if (ids.isNullOrEmpty()) return emptyList()
 
-        val getCall = rs.ltt.jmap.common.method.call.email.GetEmailMethodCall.builder()
-            .accountId(accountId)
-            .ids(ids)
-            .properties(arrayOf("id", "threadId", "subject", "from", "to", "preview", "keywords", "receivedAt", "attachments"))
-            .build()
-
-        val getResponse = jmapClient.call(getCall).get().getMain(rs.ltt.jmap.common.method.response.email.GetEmailMethodResponse::class.java)
-
-        return getResponse.list.map { email ->
-            val fromEmail = email.from?.firstOrNull()?.email ?: ""
-            val fromName = SenderName.clean(email.from?.firstOrNull()?.name)
-            val toEmail = email.to?.firstOrNull()?.email ?: ""
-            val isSeen = email.keywords?.containsKey("\$seen") == true
-            val isStarred = email.keywords?.containsKey("\$flagged") == true
-
-            val atts = email.attachments?.mapNotNull { part ->
-                val blobId = part.blobId ?: return@mapNotNull null
-                EmailAttachmentInfo(
-                    blobId = blobId,
-                    name = part.name ?: "attachment",
-                    mimeType = part.type ?: "application/octet-stream",
-                    size = part.size ?: 0L
-                )
-            } ?: emptyList()
-
-            EmailSummary(
-                id = email.id,
-                subject = email.subject ?: "(No Subject)",
-                from = if (fromName.isNotBlank()) fromName else fromEmail,
-                fromEmail = fromEmail,
-                preview = PreviewText.clean(email.preview),
-                seen = isSeen,
-                isStarred = isStarred,
-                receivedAt = email.receivedAt?.toEpochMilli() ?: 0L,
-                toEmail = toEmail,
-                attachments = atts,
-                keywords = customKeywords(email.keywords),
-                threadId = email.threadId ?: ""
-            )
-        }
+        return readEmailSummaries(
+            jmapClient,
+            accountId,
+            ids,
+            arrayOf("id", "threadId", "subject", "from", "to", "preview", "keywords", "receivedAt", "attachments")
+        )
     }
 
     /** Non-system keywords ("$seen", "$flagged", ... excluded) = user labels. */

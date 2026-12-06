@@ -152,6 +152,7 @@ internal suspend fun MainActivity.fetchFolderPage(
  * limit: page five used to re-download the four pages already on screen.
  */
 internal fun MainActivity.loadNextEmailPage() {
+    if (isSearchActive) { isLoadingMore = false; return }
     if (DemoInbox.isEnabled(this)) { isLoadingMore = false; return }
     val account = connectedAccount ?: run { isLoadingMore = false; return }
     val folderId = selectedFolder
@@ -917,7 +918,7 @@ internal fun MainActivity.updateEmailsList(rawList: List<DisplayEmail>) {
     // for search) are still refreshed above/by the caller — just re-run the active
     // filter instead of replacing `emails` with the plain folder view.
     if (isSearchActive) {
-        applySearchFilter(searchInput.text?.toString() ?: "")
+        if (!serverSearchShown) applySearchFilter(searchInput.text?.toString() ?: "")
         saveEmailCache()
         return
     }
@@ -1104,6 +1105,7 @@ internal fun MainActivity.setupSelectionBarListeners() {
             // actually types, move to the inbox so the results are on screen.
             if (query.isNotEmpty()) enterMailboxForSearch()
             applySearchFilter(query)
+            scheduleServerSearch(query)
         }
         override fun afterTextChanged(s: android.text.Editable?) {}
     })

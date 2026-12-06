@@ -464,6 +464,9 @@ class MainActivity : AppCompatActivity() {
     /** Accounts whose SSE credentials were rejected this session; do not relaunch their loop. */
     internal val sseAuthFailed: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     internal var searchHintJob: Job? = null
+    internal var searchJob: Job? = null
+    internal var searchGeneration = 0
+    internal var serverSearchShown = false
     internal var currentSettingsSection: SettingsSection = SettingsSection.ROOT
     internal var currentTheme: String = "gray"
     internal val selectedEmails = mutableSetOf<String>()

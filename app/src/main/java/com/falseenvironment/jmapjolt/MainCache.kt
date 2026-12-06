@@ -120,7 +120,13 @@ internal fun MainActivity.saveEmailCache(immediate: Boolean = false) {
         val pending = folderCache.takeDirty()
         if (pending.isEmpty()) return@launch
         val snapshot = pending.mapNotNull { folderId ->
-            val list = if (folderId == selectedFolder) emails.toList() else folderCache[folderId]
+            // While a search is open `emails` holds its results (possibly from other
+            // folders), never the folder's full list: persist the cache entry instead.
+            val list = if (folderId == selectedFolder && !isSearchActive) {
+                emails.toList()
+            } else {
+                folderCache[folderId]
+            }
             if (list == null) null else folderId to list
         }
         // The dirty set is already emptied, so the writes must finish even if

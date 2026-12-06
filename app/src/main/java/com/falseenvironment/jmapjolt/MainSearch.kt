@@ -164,6 +164,10 @@ internal fun MainActivity.deactivateSearch() {
     isSearchActive = false
     searchHintJob?.cancel()
     searchHintJob = null
+    searchJob?.cancel()
+    searchJob = null
+    searchGeneration++
+    serverSearchShown = false
     setDrawerIndicator(true)
     searchInput.text.clear()
     searchInput.visibility = View.GONE
@@ -275,7 +279,9 @@ internal fun MainActivity.refreshSearchChips() {
                 if (searchScope != scope) {
                     searchScope = scope
                     refreshSearchChips()
-                    applySearchFilter(searchInput.text?.toString() ?: "")
+                    val query = searchInput.text?.toString() ?: ""
+                    applySearchFilter(query)
+                    scheduleServerSearch(query)
                 }
             }
         })
@@ -330,5 +336,111 @@ internal fun MainActivity.applySearchFilter(query: String) {
         it.isThreadMoreRow = false
     })
     updateEmptyState()
+}
+
+private const val SERVER_SEARCH_DEBOUNCE_MS = 300L
+
+/**
+ * Runs the same query on the server after a short debounce, so results outside the
+ * cached window are found too. Local results stay on screen until the answer arrives;
+ * a failure leaves them in place.
+ */
+internal fun MainActivity.scheduleServerSearch(query: String) {
+    searchJob?.cancel()
+    searchJob = null
+    serverSearchShown = false
+    val generation = ++searchGeneration
+    val account = connectedAccount ?: return
+    val text = query.trim()
+    val scope = searchScope
+    if (!isSearchActive || text.length < 2) return
+
+    searchJob = lifecycleScope.launch {
+        delay(SERVER_SEARCH_DEBOUNCE_MS)
+        val summaries = try {
+            searchOnServer(account, text, scope)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(MainActivity.TAG, "Server search failed (${e::class.java.simpleName})")
+            null
+        } ?: return@launch
+
+        if (generation != searchGeneration ||
+            !isSearchActive ||
+            searchScope != scope ||
+            connectedAccount?.email != account.email ||
+            searchInput.text?.toString()?.trim() != text
+        ) {
+            return@launch
+        }
+        applyServerSearchResults(summaries, scope)
+    }
+}
+
+private suspend fun MainActivity.searchOnServer(
+    account: JMapClient.ConnectedAccount,
+    text: String,
+    scope: Int?
+): List<JMapClient.EmailSummary>? {
+    val role = when (scope) {
+        R.id.nav_inbox -> "inbox"
+        R.id.nav_archive -> "archive"
+        R.id.nav_sent -> "sent"
+        R.id.nav_trash -> "trash"
+        else -> null
+    }
+    return when {
+        scope == null -> jmapClient.searchEmails(account, text)
+        scope == R.id.nav_favourite -> jmapClient.searchEmails(
+            account, text, keyword = "\$flagged", excludeRoles = listOf("trash", "junk")
+        )
+        role != null -> resolveMailboxIdByRole(account, role)
+            ?.let { jmapClient.searchEmails(account, text, mailboxId = it) }
+        else -> scope.let { subfolderNavIds[it] }
+            ?.let { jmapClient.searchEmails(account, text, mailboxId = it) }
+    }
+}
+
+private fun MainActivity.applyServerSearchResults(
+    summaries: List<JMapClient.EmailSummary>,
+    scope: Int?
+) {
+    val account = connectedAccount ?: return
+    // Keep the cached row where one exists: it may already carry the body and the
+    // optimistic seen/star state; server rows fill in everything outside the window.
+    val localById = searchSourceEmails().associateBy { it.id }
+    val rows = summaries.map { summary ->
+        val row = localById[summary.id] ?: summary.toDisplayEmail(account.email)
+        if (scope != null) {
+            row.originFolderId = scope
+        } else if (row.originFolderId == 0) {
+            row.originFolderId = searchOrigin(summary)
+        }
+        row.isThreadHeadRow = false
+        row.isThreadChildRow = false
+        row.isThreadMoreRow = false
+        row
+    }.distinctBy { it.id }
+    serverSearchShown = true
+    setVisibleEmails(rows)
+    updateEmptyState()
+}
+
+/** Best-effort drawer id for a result found outside the selected scope. */
+private fun MainActivity.searchOrigin(summary: JMapClient.EmailSummary): Int {
+    if (summary.mailboxIds.isEmpty()) return 0
+    val roles = mapOf(
+        "inbox" to R.id.nav_inbox,
+        "archive" to R.id.nav_archive,
+        "sent" to R.id.nav_sent,
+        "trash" to R.id.nav_trash,
+        "junk" to R.id.nav_spam,
+        "drafts" to R.id.nav_drafts
+    )
+    mailboxCache?.firstOrNull { it.id in summary.mailboxIds && it.role != null }
+        ?.role?.let { roles[it] }?.let { return it }
+    subfolderNavIds.entries.firstOrNull { it.value in summary.mailboxIds }?.let { return it.key }
+    return 0
 }
 
