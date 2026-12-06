@@ -135,13 +135,22 @@ class JmapEventSourceService : Service() {
                         backoffMs = minOf(backoffMs * 2, BACKOFF_MAX_MS)
                         continue
                     }
-                    backoffMs = BACKOFF_INITIAL_MS
                     Log.d(TAG, "Connecting SSE for ${LogRedact.email(account.email)} (host=${LogRedact.host(sseUrl)})")
+                    val startedAt = SystemClock.elapsedRealtime()
                     JmapSse.connectAndListen(this@JmapEventSourceService, account, sseUrl) { type, data ->
                         handleEvent(type, data, account)
                     }
-                    backoffMs = BACKOFF_INITIAL_MS
+                    // A normal close must not turn into a hot reconnect loop when the
+                    // stream died immediately; a healthy one reconnects right away.
+                    val reconnect = sseReconnectAfterClose(
+                        livedMs = SystemClock.elapsedRealtime() - startedAt,
+                        currentBackoffMs = backoffMs,
+                        maxBackoffMs = BACKOFF_MAX_MS,
+                        initialBackoffMs = BACKOFF_INITIAL_MS,
+                    )
+                    backoffMs = reconnect.nextBackoffMs
                     consecutiveFailures = 0
+                    if (reconnect.delayMs > 0) delay(reconnect.delayMs)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: OAuthReauthRequired) {

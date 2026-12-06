@@ -2516,10 +2516,20 @@ class MainActivity : AppCompatActivity() {
                     backoffMs = minOf(backoffMs * 2, SSE_BACKOFF_MAX_MS)
                     continue
                 }
-                backoffMs = SSE_BACKOFF_INITIAL_MS
+                val startedAt = android.os.SystemClock.elapsedRealtime()
                 JmapSse.connectAndListen(this@MainActivity, account, url) { _, data ->
                     if (JmapSse.isRelevantStateChange(data)) onSseStateChange()
                 }
+                // A normal close after a healthy stream reconnects immediately; one that
+                // died right away backs off instead of spinning on the server.
+                val reconnect = sseReconnectAfterClose(
+                    livedMs = android.os.SystemClock.elapsedRealtime() - startedAt,
+                    currentBackoffMs = backoffMs,
+                    maxBackoffMs = SSE_BACKOFF_MAX_MS,
+                    initialBackoffMs = SSE_BACKOFF_INITIAL_MS,
+                )
+                backoffMs = reconnect.nextBackoffMs
+                if (reconnect.delayMs > 0) delay(reconnect.delayMs)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: OAuthReauthRequired) {

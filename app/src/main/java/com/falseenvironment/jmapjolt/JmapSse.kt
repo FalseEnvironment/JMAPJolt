@@ -13,6 +13,32 @@ import java.util.concurrent.TimeUnit
 /** The JMAP server rejected the account's credentials on the session or the stream. */
 internal class SseAuthFailure(val status: Int) : java.io.IOException("SSE HTTP $status")
 
+/** A stream that lived at least this long is healthy: its close resets the backoff. */
+internal const val SSE_STABLE_CONNECTION_MS = 30_000L
+
+/** Delay before the next attempt and the backoff budget to carry into it. */
+internal data class SseReconnect(val delayMs: Long, val nextBackoffMs: Long)
+
+/**
+ * The server closing a stream is normal, but a stream that closes immediately is not:
+ * reconnect at once after a healthy connection, and back off (doubling up to the cap)
+ * when the connection was short-lived.
+ */
+internal fun sseReconnectAfterClose(
+    livedMs: Long,
+    currentBackoffMs: Long,
+    maxBackoffMs: Long,
+    initialBackoffMs: Long,
+): SseReconnect =
+    if (livedMs >= SSE_STABLE_CONNECTION_MS) {
+        SseReconnect(delayMs = 0L, nextBackoffMs = initialBackoffMs)
+    } else {
+        SseReconnect(
+            delayMs = currentBackoffMs,
+            nextBackoffMs = minOf(currentBackoffMs * 2, maxBackoffMs),
+        )
+    }
+
 /**
  * Shared JMAP EventSource (SSE) plumbing, used by both the background
  * [JmapEventSourceService] and the in-activity foreground listener: resolves
