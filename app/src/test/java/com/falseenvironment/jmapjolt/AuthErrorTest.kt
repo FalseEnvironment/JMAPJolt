@@ -29,4 +29,15 @@ class AuthErrorTest {
         assertFalse(AuthError.isUnauthorized(error))
         assertFalse(AuthError.isAuthFailure(error))
     }
+
+    @Test
+    fun sseRejectionIsAnAuthFailure() {
+        val unauthorized = IllegalStateException("outer", SseAuthFailure(401))
+        assertTrue(AuthError.isUnauthorized(unauthorized))
+        assertTrue(AuthError.isAuthFailure(unauthorized))
+
+        val forbidden = SseAuthFailure(403)
+        assertFalse(AuthError.isUnauthorized(forbidden))
+        assertTrue(AuthError.isAuthFailure(forbidden))
+    }
 }

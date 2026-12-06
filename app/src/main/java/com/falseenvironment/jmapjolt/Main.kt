@@ -450,6 +450,8 @@ class MainActivity : AppCompatActivity() {
     internal val isPeriodicSyncActive: Boolean get() = syncJob?.isActive == true
     internal var cacheSaveJob: Job? = null
     @Volatile private var lastSseRefreshAt = 0L
+    /** Accounts whose SSE credentials were rejected this session; do not relaunch their loop. */
+    internal val sseAuthFailed: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     internal var searchHintJob: Job? = null
     internal var currentSettingsSection: SettingsSection = SettingsSection.ROOT
     internal var currentTheme: String = "gray"
@@ -514,6 +516,15 @@ class MainActivity : AppCompatActivity() {
                         }
                         PushSubscriptionManager.ACTION_PUSH_STATE_CHANGED -> {
                             updateUnifiedPushStatus()
+                        }
+                        JmapEventSourceService.ACTION_AUTH_FAILED -> {
+                            val email = intent.getStringExtra(
+                                JmapEventSourceService.EXTRA_ACCOUNT_EMAIL
+                            )
+                            val account = connectedAccount
+                            if (account != null && account.email.equals(email, ignoreCase = true)) {
+                                expireSession(account)
+                            }
                         }
                     }
                 }
@@ -981,6 +992,7 @@ class MainActivity : AppCompatActivity() {
                 IntentFilter().apply {
                     addAction(UnifiedPushService.ACTION_PUSH_MESSAGE_RECEIVED)
                     addAction(PushSubscriptionManager.ACTION_PUSH_STATE_CHANGED)
+                    addAction(JmapEventSourceService.ACTION_AUTH_FAILED)
                 },
                 androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
         )
@@ -2478,7 +2490,7 @@ class MainActivity : AppCompatActivity() {
                         throw e
                     } catch (_: Exception) {
                         emptyList()
-                    }
+                    }.filterNot { it.email in sseAuthFailed }
                     if (accounts.isEmpty()) {
                         delay(SSE_NO_ACCOUNT_RETRY_MS)
                         continue
@@ -2510,10 +2522,35 @@ class MainActivity : AppCompatActivity() {
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: OAuthReauthRequired) {
+                handleForegroundSseAuthFailure(account)
+                return
+            } catch (e: SseAuthFailure) {
+                handleForegroundSseAuthFailure(account)
+                return
             } catch (e: Exception) {
                 Log.d(TAG, "Foreground SSE error for ${account.email}, retry in ${backoffMs}ms", e)
                 delay(backoffMs)
                 backoffMs = minOf(backoffMs * 2, SSE_BACKOFF_MAX_MS)
+            }
+        }
+    }
+
+    /**
+     * A rejected credential is terminal for this session: stop relaunching this account's
+     * listener and, when it is the account on screen, clear the session and ask to sign in
+     * again. Other accounts keep their own listeners.
+     */
+    private suspend fun handleForegroundSseAuthFailure(
+        account: JMapClient.ConnectedAccount
+    ) {
+        Log.w(TAG, "Foreground SSE credentials rejected for ${LogRedact.email(account.email)}")
+        sseAuthFailed.add(account.email)
+        if (account.authType == AuthType.OAUTH) OAuthTokenStore.clear(this, account.email)
+        withContext(Dispatchers.Main) {
+            val active = connectedAccount
+            if (active != null && active.email.equals(account.email, ignoreCase = true)) {
+                expireSession(active)
             }
         }
     }

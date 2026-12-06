@@ -120,6 +120,7 @@ class JmapEventSourceService : Service() {
     private suspend fun connectLoop(account: JMapClient.ConnectedAccount) {
         var backoffMs = BACKOFF_INITIAL_MS
         var consecutiveFailures = 0
+        var authFailed = false
         try {
             while (true) {
                 try {
@@ -143,6 +144,14 @@ class JmapEventSourceService : Service() {
                     consecutiveFailures = 0
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: OAuthReauthRequired) {
+                    authFailed = true
+                    handleAuthFailure(account)
+                    return
+                } catch (e: SseAuthFailure) {
+                    authFailed = true
+                    handleAuthFailure(account)
+                    return
                 } catch (e: Throwable) {
                     Log.e(TAG, "SSE error for ${LogRedact.email(account.email)}, reconnecting in ${backoffMs}ms", e)
                     consecutiveFailures++
@@ -152,7 +161,25 @@ class JmapEventSourceService : Service() {
             }
         } finally {
             activeLoops.remove(account.email)
+            // No loop left: the service has nothing to listen to. A failed credential is
+            // terminal, so do not leave a foreground notification running for it.
+            if (authFailed && activeLoops.isEmpty()) stopSelf()
         }
+    }
+
+    /**
+     * A dead OAuth grant or a 401/403 will not heal with another retry: drop the tokens
+     * so the next start asks for a sign-in, tell the visible activity (if any), and let
+     * [connectLoop] stop this account's loop.
+     */
+    private fun handleAuthFailure(account: JMapClient.ConnectedAccount) {
+        Log.w(TAG, "SSE credentials rejected for ${LogRedact.email(account.email)} — stopping this loop")
+        if (account.authType == AuthType.OAUTH) OAuthTokenStore.clear(this, account.email)
+        sendBroadcast(
+            Intent(ACTION_AUTH_FAILED)
+                .setPackage(packageName)
+                .putExtra(EXTRA_ACCOUNT_EMAIL, account.email)
+        )
     }
 
     private fun handleEvent(type: String, data: String, account: JMapClient.ConnectedAccount) {
@@ -232,6 +259,10 @@ class JmapEventSourceService : Service() {
         private const val BACKOFF_MAX_MS = 60_000L
         const val KEY_SSE_ENABLED = "sse_enabled"
         private const val PREFS_NAME = "jmap_service_prefs"
+
+        /** Broadcast when the server rejects an account's credentials on the SSE stream. */
+        const val ACTION_AUTH_FAILED = "com.falseenvironment.jmapjolt.ACTION_SSE_AUTH_FAILED"
+        const val EXTRA_ACCOUNT_EMAIL = "account_email"
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(

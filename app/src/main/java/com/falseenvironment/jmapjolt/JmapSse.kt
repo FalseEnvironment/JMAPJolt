@@ -10,6 +10,9 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
+/** The JMAP server rejected the account's credentials on the session or the stream. */
+internal class SseAuthFailure(val status: Int) : java.io.IOException("SSE HTTP $status")
+
 /**
  * Shared JMAP EventSource (SSE) plumbing, used by both the background
  * [JmapEventSourceService] and the in-activity foreground listener: resolves
@@ -107,6 +110,9 @@ object JmapSse {
                         return@use
                     }
                     if (!response.isSuccessful) {
+                        if (response.code == 401 || response.code == 403) {
+                            throw SseAuthFailure(response.code)
+                        }
                         Log.w(TAG, "Session ${LogRedact.host(current)} answered HTTP ${response.code}")
                         return null
                     }
@@ -129,6 +135,14 @@ object JmapSse {
                     }
                     return json
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: SseAuthFailure) {
+                // A dead credential is not a transient session failure: the caller
+                // must stop retrying and route to sign-in.
+                throw e
+            } catch (e: OAuthReauthRequired) {
+                throw e
             } catch (e: Throwable) {
                 Log.e(TAG, "Failed to fetch JMAP session for ${LogRedact.email(account.email)}", e)
                 return null
@@ -168,6 +182,9 @@ object JmapSse {
         val response = call.execute()
         try {
             if (!response.isSuccessful) {
+                if (response.code == 401 || response.code == 403) {
+                    throw SseAuthFailure(response.code)
+                }
                 throw java.io.IOException("SSE HTTP ${response.code}")
             }
             val source = response.body?.source()
