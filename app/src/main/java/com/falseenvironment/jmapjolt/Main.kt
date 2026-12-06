@@ -2516,7 +2516,10 @@ class MainActivity : AppCompatActivity() {
                         throw e
                     } catch (_: Exception) {
                         emptyList()
-                    }.filterNot { it.email in sseAuthFailed }
+                    }.filterNot {
+                        it.email in sseAuthFailed ||
+                            ReauthState.isRequired(this@MainActivity, it.email)
+                    }
                     if (accounts.isEmpty()) {
                         delay(SSE_NO_ACCOUNT_RETRY_MS)
                         continue
@@ -2582,6 +2585,7 @@ class MainActivity : AppCompatActivity() {
     ) {
         Log.w(TAG, "Foreground SSE credentials rejected for ${LogRedact.email(account.email)}")
         sseAuthFailed.add(account.email)
+        ReauthState.mark(this, account.email)
         if (account.authType == AuthType.OAUTH) OAuthTokenStore.clear(this, account.email)
         withContext(Dispatchers.Main) {
             val active = connectedAccount

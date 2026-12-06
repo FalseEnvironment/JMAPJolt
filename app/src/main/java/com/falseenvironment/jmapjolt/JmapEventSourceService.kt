@@ -104,9 +104,9 @@ class JmapEventSourceService : Service() {
         } catch (e: Exception) {
             Log.e(TAG, "Failed to read accounts (keystore may be corrupted)", e)
             emptyList()
-        }
+        }.filterNot { ReauthState.isRequired(this@JmapEventSourceService, it.email) }
         if (accounts.isEmpty()) {
-            Log.w(TAG, "No accounts — stopping SSE service")
+            Log.w(TAG, "No accounts needing sync — stopping SSE service")
             stopSelf()
             return
         }
@@ -184,6 +184,7 @@ class JmapEventSourceService : Service() {
     private fun handleAuthFailure(account: JMapClient.ConnectedAccount) {
         Log.w(TAG, "SSE credentials rejected for ${LogRedact.email(account.email)} — stopping this loop")
         if (account.authType == AuthType.OAUTH) OAuthTokenStore.clear(this, account.email)
+        ReauthState.mark(this, account.email)
         SessionExpiredNotification.show(this)
         sendBroadcast(
             Intent(ACTION_AUTH_FAILED)

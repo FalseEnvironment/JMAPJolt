@@ -48,6 +48,10 @@ class EmailSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
             }
             val accountEmail = inputData.getString(KEY_ACCOUNT_EMAIL)
             if (accountEmail != null) {
+                if (ReauthState.isRequired(applicationContext, accountEmail)) {
+                    Log.d(TAG, "Skipping $accountEmail: sign-in required")
+                    return Result.success()
+                }
                 val account = BackgroundEmailSyncReceiver.readAllAccounts(applicationContext)
                     .find { it.email == accountEmail }
                 if (account != null) {
@@ -57,6 +61,15 @@ class EmailSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
                     BackgroundEmailSyncReceiver.fetchAndNotify(applicationContext)
                 }
             } else {
+                val allAccounts = BackgroundEmailSyncReceiver.readAllAccounts(applicationContext)
+                if (allAccounts.isNotEmpty() && allAccounts.all {
+                        ReauthState.isRequired(applicationContext, it.email)
+                    }
+                ) {
+                    Log.d(TAG, "All accounts need sign-in; cancelling fallback")
+                    cancel(applicationContext)
+                    return Result.success()
+                }
                 BackgroundEmailSyncReceiver.fetchAndNotify(applicationContext)
             }
             Result.success()
@@ -66,6 +79,9 @@ class EmailSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 // A rejected credential never heals with another run: stop the periodic
                 // fallback instead of retrying every 15 minutes until the app is opened.
                 Log.w(TAG, "Credentials rejected (${e::class.java.simpleName}); no retry")
+                inputData.getString(KEY_ACCOUNT_EMAIL)?.let {
+                    ReauthState.mark(applicationContext, it)
+                }
                 SessionExpiredNotification.show(applicationContext)
                 clearRejectedOAuthTokens()
                 // A per-account push worker must not tear down the fallback that still

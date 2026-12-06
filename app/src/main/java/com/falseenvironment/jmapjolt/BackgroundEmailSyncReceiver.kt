@@ -36,7 +36,8 @@ class BackgroundEmailSyncReceiver {
 
         suspend fun fetchAndNotify(context: Context) {
             val accounts = readAllAccounts(context)
-            if (accounts.isEmpty()) Log.w(TAG, "fetchAndNotify: no accounts")
+                .filterNot { ReauthState.isRequired(context, it.email) }
+            if (accounts.isEmpty()) Log.w(TAG, "fetchAndNotify: no syncable accounts")
             var authFailure: Throwable? = null
             var succeeded = 0
             accounts.forEach { account ->
@@ -51,6 +52,7 @@ class BackgroundEmailSyncReceiver {
                     if (!AuthError.isAuthFailure(e)) throw e
                     authFailure = e
                     SessionExpiredNotification.show(context)
+                    ReauthState.mark(context, account.email)
                     if (account.authType == AuthType.OAUTH) {
                         OAuthTokenStore.clear(context, account.email)
                     }

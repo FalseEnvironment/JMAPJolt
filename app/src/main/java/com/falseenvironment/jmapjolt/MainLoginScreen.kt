@@ -132,6 +132,7 @@ internal fun MainActivity.finishLogin(result: JMapClient.ConnectResult, server: 
     // A fresh sign-in lifts the stop on this account's SSE listener and clears the
     // background "session expired" notification.
     sseAuthFailed.remove(account.email)
+    ReauthState.clear(this, account.email)
     SessionExpiredNotification.cancel(this)
     loadLabels()
     persistConnectedAccount(account, server)
@@ -289,6 +290,7 @@ internal suspend fun MainActivity.handleOAuthReauth(error: Throwable): Boolean {
  */
 internal fun MainActivity.expireSession(account: JMapClient.ConnectedAccount) {
     SessionExpiredNotification.cancel(this)
+    ReauthState.mark(this, account.email)
     syncJob?.cancel()
     connectedAccount = null
     showLoginScreen()
