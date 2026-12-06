@@ -226,7 +226,10 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var unifiedPushSwitch: SwitchCompat
     internal lateinit var sseSwitch: SwitchCompat
     internal lateinit var settingsUnifiedPushStatus: TextView
-    internal lateinit var emptyStateView: TextView
+    internal lateinit var emptyStateView: LinearLayout
+    internal lateinit var emptyStateIconView: ImageView
+    internal lateinit var emptyStateTitle: TextView
+    internal lateinit var emptyStateHint: TextView
     internal lateinit var status: TextView
     internal lateinit var customTopBar: LinearLayout
     internal lateinit var topBarAccentArea: LinearLayout
@@ -685,20 +688,50 @@ class MainActivity : AppCompatActivity() {
         mailSwipeRefresh.removeView(emailsRecyclerView)
         frameLayout.addView(emailsRecyclerView)
 
-        emptyStateView =
-                TextView(this).apply {
-                    // Text and colour are set per context by updateEmptyState/applyTheme.
-                    textSize = 17f
-                    gravity = Gravity.CENTER
-                    setLineSpacing(0f, 1.4f)
-                    visibility = View.GONE
-                    layoutParams =
-                            FrameLayout.LayoutParams(
-                                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                                    Gravity.CENTER
-                            )
-                }
+        // Empty state: icon, title and an optional recovery hint. Text and colours are
+        // set per context by updateEmptyState/applyTheme.
+        val emptyDp = resources.displayMetrics.density
+        emptyStateView = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            setPadding((32 * emptyDp).toInt(), 0, (32 * emptyDp).toInt(), 0)
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+        }
+        emptyStateIconView = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = null
+            layoutParams = LinearLayout.LayoutParams(
+                (56 * emptyDp).toInt(), (56 * emptyDp).toInt()
+            ).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = (16 * emptyDp).toInt()
+            }
+        }
+        emptyStateTitle = TextView(this).apply {
+            typeRole(TextRole.Title)
+            gravity = Gravity.CENTER
+            maxWidth = (280 * emptyDp).toInt()
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        emptyStateHint = TextView(this).apply {
+            typeRole(TextRole.Body)
+            gravity = Gravity.CENTER
+            maxWidth = (280 * emptyDp).toInt()
+            setLineSpacing(0f, 1.3f)
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (6 * emptyDp).toInt() }
+        }
+        emptyStateView.addView(emptyStateIconView)
+        emptyStateView.addView(emptyStateTitle)
+        emptyStateView.addView(emptyStateHint)
         frameLayout.addView(emptyStateView)
         mailSwipeRefresh.addView(frameLayout)
 

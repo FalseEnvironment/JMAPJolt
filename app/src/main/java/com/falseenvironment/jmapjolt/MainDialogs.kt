@@ -309,7 +309,7 @@ internal fun MainActivity.showMoveLabelPicker(
 
     outer.addView(View(this).apply {
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
-        setBackgroundColor(0x22FFFFFF)
+        setBackgroundColor(tokens.divider)
     })
 
     val scroll = ScrollView(this).apply {
@@ -526,7 +526,7 @@ internal fun MainActivity.showMoreOptionsPopup(mode: androidx.appcompat.view.Act
 
     container.addView(View(this).apply {
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
-        setBackgroundColor(0x22FFFFFF)
+        setBackgroundColor(tokens.divider)
     })
 
     container.addView(row("Label", R.drawable.ic_lucide_tag) {
@@ -537,7 +537,7 @@ internal fun MainActivity.showMoreOptionsPopup(mode: androidx.appcompat.view.Act
 
     container.addView(View(this).apply {
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
-        setBackgroundColor(0x22FFFFFF)
+        setBackgroundColor(tokens.divider)
     })
 
     val inSpam = selectedFolder == R.id.nav_spam
@@ -573,7 +573,7 @@ internal fun MainActivity.showMoreOptionsPopup(mode: androidx.appcompat.view.Act
 
     container.addView(View(this).apply {
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
-        setBackgroundColor(0x22FFFFFF)
+        setBackgroundColor(tokens.divider)
     })
 
     container.addView(row(

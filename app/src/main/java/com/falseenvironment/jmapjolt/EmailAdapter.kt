@@ -4,6 +4,8 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.RippleDrawable
 import android.text.format.DateUtils
 import android.util.Log
 import android.view.Gravity
@@ -24,14 +26,22 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.Adapter<EmailAdapter.EmailHolder>() {
+/**
+ * Row background: accent tint while selected, over the theme's press ripple.
+ * Rebuilt per bind because a background created once in the view holder was wiped by
+ * the bind (transparent or flat colour), so rows had no pressed state at all; and the
+ * old selection tint was `background * 0.85`, which is black on the OLED theme.
+ */
+internal fun MainActivity.emailRowBackground(selected: Boolean): Drawable {
+    val fill = if (selected) tokens.accentSoft(currentAccentColor.toColorInt()) else Color.TRANSPARENT
+    return RippleDrawable(
+        ColorStateList.valueOf(tokens.stateLayer()),
+        ColorDrawable(fill),
+        null
+    )
+}
 
-    private fun darkenColor(color: Int, factor: Float): Int {
-        val r = (Color.red(color) * factor).toInt()
-        val g = (Color.green(color) * factor).toInt()
-        val b = (Color.blue(color) * factor).toInt()
-        return Color.rgb(r.coerceIn(0, 255), g.coerceIn(0, 255), b.coerceIn(0, 255))
-    }
+internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.Adapter<EmailAdapter.EmailHolder>() {
 
     init {
         // Stable ids let RecyclerView match rows across full rebinds
@@ -97,12 +107,6 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
         val root = FrameLayout(activity).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            // Ripple feedback on tap (MD3 state layer)
-            background = android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(0x1AFFFFFF),
-                null,
-                android.graphics.drawable.ColorDrawable(android.graphics.Color.WHITE)
-            )
         }
 
         val contentLayout = LinearLayout(activity).apply {
@@ -370,6 +374,7 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
         val isSelected = activity.selectedEmails.contains(item.id)
         val bg = android.graphics.drawable.GradientDrawable()
         bg.shape = android.graphics.drawable.GradientDrawable.OVAL
+        holder.itemView.background = activity.emailRowBackground(isSelected)
 
         if (isSelected) {
             bg.setColor(activity.currentAccentColor.toColorInt())
@@ -382,8 +387,6 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
             holder.avatarImage.load(R.drawable.ic_lucide_check) { crossfade(false) }
             holder.avatarImage.imageTintList = ColorStateList.valueOf(activity.getOnAccentColor())
             holder.avatarImage.visibility = android.view.View.VISIBLE
-            val themeBg = activity.getDialogBackgroundColor()
-            holder.itemView.setBackgroundColor(darkenColor(themeBg, 0.85f))
         } else {
             holder.avatarImage.imageTintList = null
             holder.avatarImage.setPadding(0, 0, 0, 0)
@@ -405,7 +408,6 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
             val hash = hashKey.hashCode()
             val hue = kotlin.math.abs(hash % 360).toFloat()
             val hashColor = android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.55f, 0.75f))
-            holder.itemView.setBackgroundColor(Color.TRANSPARENT)
 
             val loadFavicons = loadFaviconsEnabled
             // A contact with a photo wins over the domain favicon: the sender is a person we know.
@@ -503,7 +505,7 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
             holder.threadPill.background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.RECTANGLE
                 cornerRadius = 999 * dp
-                setColor((accentColor and 0x00FFFFFF) or 0x33000000)
+                setColor(activity.tokens.accentSoft(accentColor))
             }
             holder.threadPillText.text = item.threadCount.toString()
             holder.threadPillText.setTextColor(activity.tokens.accentOnGround(accentColor))
@@ -696,6 +698,7 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
     /** Renders the synthetic "+N more" row that pages an expanded conversation. */
     private fun bindMoreRow(holder: EmailHolder, item: DisplayEmail, dp: Float) {
         val accent = activity.currentAccentColor.toColorInt()
+        holder.itemView.background = activity.emailRowBackground(false)
         holder.chevron.visibility = android.view.View.GONE
         holder.chevron.setOnClickListener(null)
         holder.threadPill.visibility = android.view.View.GONE

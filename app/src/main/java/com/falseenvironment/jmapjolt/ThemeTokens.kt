@@ -28,6 +28,8 @@ internal data class ThemeTokens(
     val textPrimary: Int,
     val textSecondary: Int,
     // Third text level: timestamps and previews of read mail, idle icons.
+    // Kept at 4.5:1 or better against the lightest surface of its theme: it carries
+    // 12–13sp text, and the old values bottomed out around 3:1.
     val textMuted: Int,
     /** Disabled labels and inactive indicators: dimmer than [textMuted] on every theme. */
     val textDisabled: Int,
@@ -103,7 +105,7 @@ internal val THEME_TOKENS: Map<String, ThemeTokens> = mapOf(
     "gray" to tokens(
         background = "#141416", surface = "#1C1C1F", surfaceVariant = "#101012",
         surfaceCard = "#232327", surfaceDialog = "#1F1F23", surfaceSnackbar = "#2C2C31",
-        textPrimary = "#EDEDF0", textSecondary = "#A0A0A8", textMuted = "#6E6E77",
+        textPrimary = "#EDEDF0", textSecondary = "#A0A0A8", textMuted = "#8B8B94",
         textDisabled = "#5F5F67", destructive = "#E5484D",
         divider = "#2A2A2F",
         inputBox = "#1C1C1F", inputStroke = "#3A3A41", inputLabel = "#A8A8B0",
@@ -113,17 +115,17 @@ internal val THEME_TOKENS: Map<String, ThemeTokens> = mapOf(
     "light" to tokens(
         background = "#FFFFFF", surface = "#F7F7F8", surfaceVariant = "#EEEEF1",
         surfaceCard = "#F1F1F4", surfaceDialog = "#FFFFFF", surfaceSnackbar = "#FFFFFF",
-        textPrimary = "#18181B", textSecondary = "#5E5E66", textMuted = "#8E8E96",
+        textPrimary = "#18181B", textSecondary = "#5E5E66", textMuted = "#6B6B74",
         textDisabled = "#B4B4BC", destructive = "#C62828",
         divider = "#E5E5EA",
-        inputBox = "#FFFFFF", inputStroke = "#D2D2D8", inputLabel = "#8A8A90",
+        inputBox = "#FFFFFF", inputStroke = "#D2D2D8", inputLabel = "#6E6E76",
         inputText = "#18181B",
         skeletonBase = "#ECECEF", skeletonShine = "#F6F6F8", isDark = false,
     ),
     "oled" to tokens(
         background = "#000000", surface = "#0C0C0E", surfaceVariant = "#000000",
         surfaceCard = "#151518", surfaceDialog = "#111113", surfaceSnackbar = "#1C1C1F",
-        textPrimary = "#EDEDF0", textSecondary = "#9A9AA2", textMuted = "#66666E",
+        textPrimary = "#EDEDF0", textSecondary = "#9A9AA2", textMuted = "#808089",
         textDisabled = "#55555C", destructive = "#E5484D",
         divider = "#1E1E22",
         inputBox = "#111113", inputStroke = "#3A3A41", inputLabel = "#A8A8B0",
@@ -133,7 +135,7 @@ internal val THEME_TOKENS: Map<String, ThemeTokens> = mapOf(
     "violet" to tokens(
         background = "#120C1C", surface = "#1A1328", surfaceVariant = "#0C0814",
         surfaceCard = "#231A35", surfaceDialog = "#1A1328", surfaceSnackbar = "#2A2040",
-        textPrimary = "#EEEAF4", textSecondary = "#A89CBE", textMuted = "#74698A",
+        textPrimary = "#EEEAF4", textSecondary = "#A89CBE", textMuted = "#8D83A1",
         textDisabled = "#5E5473", destructive = "#E5484D",
         divider = "#2B2140",
         inputBox = "#1A1328", inputStroke = "#3F3456", inputLabel = "#B0A6C2",
@@ -198,6 +200,13 @@ internal fun ThemeTokens.accentContainer(accent: Int): Int =
 internal fun ThemeTokens.accentOnGround(accent: Int): Int =
     if (isDark) blendColors(accent, textPrimary, 0.25f)
     else blendColors(accent, textPrimary, 0.40f)
+
+/**
+ * Pressed/focus overlay for touchable surfaces: ink from [textPrimary], so it darkens
+ * on the light theme instead of disappearing and lifts on the dark ones.
+ */
+internal fun ThemeTokens.stateLayer(alpha: Float = 0.12f): Int =
+    (textPrimary and 0x00FFFFFF) or (((alpha.coerceIn(0f, 1f) * 255).toInt()) shl 24)
 
 // Tokens of the theme currently selected in Settings.
 internal val MainActivity.tokens: ThemeTokens

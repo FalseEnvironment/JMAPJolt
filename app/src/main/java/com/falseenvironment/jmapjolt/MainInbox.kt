@@ -577,11 +577,8 @@ internal fun MainActivity.attachMailSwipe() {
                 override fun clearView(rv: RecyclerView, vh: RecyclerView.ViewHolder) {
                     super.clearView(rv, vh)
                     mailSwipeRefresh.isEnabled = true
-                    // Back to the bind-time background (transparent, or the selection tint).
-                    vh.itemView.setBackgroundColor(
-                        if (isRowSelected(vh)) darkenColor(getDialogBackgroundColor(), 0.85f)
-                        else Color.TRANSPARENT
-                    )
+                    // Back to the bind-time background (ripple, plus the selection tint).
+                    vh.itemView.background = emailRowBackground(isRowSelected(vh))
                 }
 
                 private fun isRowSelected(vh: RecyclerView.ViewHolder): Boolean {
@@ -592,7 +589,7 @@ internal fun MainActivity.attachMailSwipe() {
 
                 /** Opaque backdrop for the swiped row: theme surface, or the selection tint. */
                 private fun rowBackgroundColor(vh: RecyclerView.ViewHolder): Int =
-                    if (isRowSelected(vh)) darkenColor(getDialogBackgroundColor(), 0.85f)
+                    if (isRowSelected(vh)) tokens.accentSoft(currentAccentColor.toColorInt())
                     else getThemeBackgroundColor()
 
                 override fun onChildDraw(

@@ -223,7 +223,7 @@ internal fun MainActivity.showCardDialog(
     })
     outer.addView(View(this).apply {
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
-        setBackgroundColor(0x22FFFFFF)
+        setBackgroundColor(tokens.divider)
     })
     outer.addView(content)
 
@@ -440,7 +440,7 @@ internal fun MainActivity.showLabelPicker(ids: List<String>) {
     })
     outer.addView(View(this).apply {
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
-        setBackgroundColor(0x22FFFFFF)
+        setBackgroundColor(tokens.divider)
     })
 
     val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -677,7 +677,7 @@ internal fun MainActivity.showLabelEditorDialog() {
     })
     outer.addView(View(this).apply {
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
-        setBackgroundColor(0x22FFFFFF)
+        setBackgroundColor(tokens.divider)
     })
 
     val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

@@ -125,7 +125,7 @@ internal fun MainActivity.showFolderEditorDialog() {
     })
     outer.addView(View(this).apply {
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
-        setBackgroundColor(0x22FFFFFF)
+        setBackgroundColor(tokens.divider)
     })
 
     val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

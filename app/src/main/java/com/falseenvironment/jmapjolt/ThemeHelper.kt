@@ -67,7 +67,9 @@ internal fun MainActivity.applyTheme() {
     status.setBackgroundColor(toolbarInt)
     status.setTextColor(textInt)
 
-    emptyStateView.setTextColor(secondaryTextInt)
+    emptyStateTitle.setTextColor(textInt)
+    emptyStateHint.setTextColor(secondaryTextInt)
+    emptyStateIconView.imageTintList = ColorStateList.valueOf(t.textMuted)
 
     // Navigation drawer – force background aggressively
     navigationView.setBackgroundColor(bgInt)
