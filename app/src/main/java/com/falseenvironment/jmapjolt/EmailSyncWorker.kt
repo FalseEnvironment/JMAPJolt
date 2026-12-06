@@ -49,7 +49,7 @@ class EmailSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
             val accountEmail = inputData.getString(KEY_ACCOUNT_EMAIL)
             if (accountEmail != null) {
                 if (ReauthState.isRequired(applicationContext, accountEmail)) {
-                    Log.d(TAG, "Skipping $accountEmail: sign-in required")
+                    Log.d(TAG, "Skipping ${LogRedact.email(accountEmail)}: sign-in required")
                     return Result.success()
                 }
                 val account = BackgroundEmailSyncReceiver.readAllAccounts(applicationContext)
@@ -57,7 +57,7 @@ class EmailSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 if (account != null) {
                     BackgroundEmailSyncReceiver.fetchAndNotify(applicationContext, account)
                 } else {
-                    Log.w(TAG, "Account $accountEmail not found, syncing all")
+                    Log.w(TAG, "Account ${LogRedact.email(accountEmail)} not found, syncing all")
                     BackgroundEmailSyncReceiver.fetchAndNotify(applicationContext)
                 }
             } else {

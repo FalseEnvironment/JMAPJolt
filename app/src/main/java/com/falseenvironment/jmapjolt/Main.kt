@@ -1988,7 +1988,7 @@ class MainActivity : AppCompatActivity() {
         resolveMailboxIdByRole(account, "archive")?.let { return it }
         val created = jmapClient.createMailbox(account, "Archive", "archive")
         if (created != null) {
-            Log.i(TAG, "Created Archive mailbox for ${account.email}")
+            Log.i(TAG, "Created Archive mailbox for ${LogRedact.email(account.email)}")
             // Invalidate cached mailbox list so the new folder shows up in pickers.
             mailboxCache = null
         } else {
@@ -2568,7 +2568,7 @@ class MainActivity : AppCompatActivity() {
                 handleForegroundSseAuthFailure(account)
                 return
             } catch (e: Exception) {
-                Log.d(TAG, "Foreground SSE error for ${account.email}, retry in ${backoffMs}ms", e)
+                Log.d(TAG, "Foreground SSE error for ${LogRedact.email(account.email)}, retry in ${backoffMs}ms", e)
                 delay(backoffMs)
                 backoffMs = minOf(backoffMs * 2, SSE_BACKOFF_MAX_MS)
             }

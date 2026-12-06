@@ -76,9 +76,9 @@ class BackgroundEmailSyncReceiver {
             } else {
                 0L
             }
-            Log.d(TAG, "fetchAndNotify: fetching for ${account.email} (after=$queryAfter)")
+            Log.d(TAG, "fetchAndNotify: fetching for ${LogRedact.email(account.email)} (after=$queryAfter)")
             val emails = JMapClient(context).fetchEmailsReceivedAfter(account, queryAfter)
-            Log.d(TAG, "fetchAndNotify: got ${emails.size} emails for ${account.email}")
+            Log.d(TAG, "fetchAndNotify: got ${emails.size} emails for ${LogRedact.email(account.email)}")
             if (emails.isEmpty()) return
 
             val seenIds = readSeenIds(context, account.email)
@@ -159,7 +159,7 @@ class BackgroundEmailSyncReceiver {
             runCatching {
                 val emails = JMapClient(context).fetchEmails(account)
                 if (emails.isNotEmpty()) {
-                    Log.d(TAG, "seedBaseline: recording ${emails.size} existing ids for ${account.email}")
+                    Log.d(TAG, "seedBaseline: recording ${emails.size} existing ids for ${LogRedact.email(account.email)}")
                     writeSeenIds(context, account.email, emails.map { it.id })
                 }
                 // Even an empty inbox needs a starting point: the next delivered mail must
@@ -169,7 +169,7 @@ class BackgroundEmailSyncReceiver {
                     account.email,
                     newestReceivedAt(emails).takeIf { it > 0L } ?: System.currentTimeMillis()
                 )
-            }.onFailure { Log.w(TAG, "seedBaseline failed for ${account.email}", it) }
+            }.onFailure { Log.w(TAG, "seedBaseline failed for ${LogRedact.email(account.email)}", it) }
         }
 
         private fun newestReceivedAt(emails: List<JMapClient.EmailSummary>): Long =

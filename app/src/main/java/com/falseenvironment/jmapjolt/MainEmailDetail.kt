@@ -655,30 +655,48 @@ internal fun MainActivity.showDetailOverflowMenu() {
     val email = currentDetailEmail ?: return
     val inArchive = selectedFolder == R.id.nav_archive
     val inSpam = isSpamEmail(email)
-    showSettingsDropdown(
-        detailMoreButton,
-        listOf(
-            if (inArchive) "Unarchive" else getString(R.string.swipe_action_archive),
-            "Forward",
-            "Move to",
-            "Label",
-            if (inSpam) "Not spam" else "Spam"
-        ),
-        -1,
-        icons = listOf(
-            if (inArchive) R.drawable.ic_lucide_archive_restore else R.drawable.ic_lucide_archive,
-            R.drawable.ic_lucide_forward,
-            R.drawable.ic_lucide_folder_input,
-            R.drawable.ic_lucide_tag,
-            R.drawable.ic_lucide_ban
-        )
-    ) { idx ->
+    val items = mutableListOf(
+        if (inArchive) "Unarchive" else getString(R.string.swipe_action_archive),
+        "Forward",
+        "Move to",
+        "Label",
+        if (inSpam) "Not spam" else "Spam"
+    )
+    val icons = mutableListOf(
+        if (inArchive) R.drawable.ic_lucide_archive_restore else R.drawable.ic_lucide_archive,
+        R.drawable.ic_lucide_forward,
+        R.drawable.ic_lucide_folder_input,
+        R.drawable.ic_lucide_tag,
+        R.drawable.ic_lucide_ban
+    )
+    // Debug-only: exercise onRenderProcessGone without waiting for the system to kill
+    // the renderer under memory pressure.
+    val killIndex: Int
+    val crashIndex: Int
+    if (BuildConfig.DEBUG) {
+        killIndex = items.size
+        items += "Kill renderer (debug)"
+        icons += R.drawable.ic_lucide_ban
+        crashIndex = items.size
+        items += "Crash renderer (debug)"
+        icons += R.drawable.ic_lucide_info
+    } else {
+        killIndex = -1
+        crashIndex = -1
+    }
+    showSettingsDropdown(detailMoreButton, items, -1, icons = icons) { idx ->
         when (idx) {
             0 -> if (inArchive) unarchiveDetailEmail(email) else archiveDetailEmail(email)
             1 -> startForward(email)
             2 -> moveDetailEmail(email)
             3 -> showLabelPicker(listOf(email.id))
             4 -> if (inSpam) unmarkSpamDetailEmail(email) else markSpamDetailEmail(email)
+            else -> if (BuildConfig.DEBUG) {
+                when (idx) {
+                    killIndex -> if (hasDetailWebView()) detailWebView.loadUrl("chrome://kill")
+                    crashIndex -> if (hasDetailWebView()) detailWebView.loadUrl("chrome://crash")
+                }
+            }
         }
     }
 }

@@ -105,12 +105,16 @@ internal object EmailWebView {
         }
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            // Debug-only: let chrome://kill and chrome://crash reach the engine so the
+            // renderer-gone retry path can be exercised from the overflow menu.
+            if (BuildConfig.DEBUG && request.url.scheme == "chrome") return false
             onLink?.invoke(request.url.toString())
             return true
         }
 
         @Deprecated("Deprecated in Java")
         override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+            if (BuildConfig.DEBUG && url.startsWith("chrome://")) return false
             onLink?.invoke(url)
             return true
         }
