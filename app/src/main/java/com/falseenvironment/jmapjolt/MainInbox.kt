@@ -125,20 +125,25 @@ internal suspend fun MainActivity.fetchFolderPage(
     account: JMapClient.ConnectedAccount,
     folderId: Int,
     limit: Long,
-    position: Long
+    position: Long,
+    anchorId: String? = null
 ): List<JMapClient.EmailSummary> {
     val labelKeyword = labelNavIds[folderId]
     val subfolderMailboxId = subfolderNavIds[folderId]
     val role = getFolderRole(folderId)
     return when {
-        labelKeyword != null -> jmapClient.fetchEmailsByKeyword(account, labelKeyword, limit, position)
-        subfolderMailboxId != null -> jmapClient.fetchEmails(account, subfolderMailboxId, limit, position)
-        folderId == R.id.nav_favourite -> jmapClient.fetchStarredEmails(account, limit, position)
-        folderId == R.id.nav_inbox -> jmapClient.fetchEmails(account, limit = limit, position = position)
+        labelKeyword != null ->
+            jmapClient.fetchEmailsByKeyword(account, labelKeyword, limit, position, anchorId)
+        subfolderMailboxId != null ->
+            jmapClient.fetchEmails(account, subfolderMailboxId, limit, position, anchorId)
+        folderId == R.id.nav_favourite ->
+            jmapClient.fetchStarredEmails(account, limit, position, anchorId)
+        folderId == R.id.nav_inbox ->
+            jmapClient.fetchEmails(account, limit = limit, position = position, anchorId = anchorId)
         role != null -> resolveMailboxIdByRole(account, role)
-            ?.let { jmapClient.fetchEmails(account, it, limit, position) }
+            ?.let { jmapClient.fetchEmails(account, it, limit, position, anchorId) }
             ?: emptyList()
-        else -> jmapClient.fetchEmails(account, null, limit, position)
+        else -> jmapClient.fetchEmails(account, null, limit, position, anchorId)
     }
 }
 
@@ -158,9 +163,10 @@ internal fun MainActivity.loadNextEmailPage() {
         return
     }
     val position = folderQueryCount.toLong()
+    val anchorId = folderPageAnchors[folderSyncKey(folderId)]
     lifecycleScope.launch {
         val page = try {
-            fetchFolderPage(account, folderId, JMapClient.DEFAULT_EMAIL_LIMIT, position)
+            fetchNextFolderPage(account, folderId, position, anchorId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -180,6 +186,7 @@ internal fun MainActivity.loadNextEmailPage() {
             isLoadingMore = false
             return@launch
         }
+        folderPageAnchors[folderSyncKey(folderId)] = page.last().id
         val appended = page.map { it.toDisplayEmail(account.email) }
         val merged = PendingMutations.apply(
             ((folderCache[folderId] ?: emails.toList()) + appended).distinctBy { it.id },
@@ -193,6 +200,24 @@ internal fun MainActivity.loadNextEmailPage() {
         persistOfflineCache(folderId, merged)
     }
 }
+
+/** The next page from [anchorId] (preferred) or by [position] when the anchor is stale. */
+private suspend fun MainActivity.fetchNextFolderPage(
+    account: JMapClient.ConnectedAccount,
+    folderId: Int,
+    position: Long,
+    anchorId: String?
+): List<JMapClient.EmailSummary> =
+    try {
+        fetchFolderPage(account, folderId, JMapClient.DEFAULT_EMAIL_LIMIT, position, anchorId)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        if (anchorId == null || AuthError.isAuthFailure(e)) throw e
+        // The anchor was deleted between pages: fall back to the old position window.
+        Log.w(MainActivity.TAG, "Anchored page failed; retrying by position", e)
+        fetchFolderPage(account, folderId, JMapClient.DEFAULT_EMAIL_LIMIT, position, anchorId = null)
+    }
 
 /** List-row projection of a server summary (no body: the detail view fetches it on open). */
 internal fun JMapClient.EmailSummary.toDisplayEmail(accountEmail: String) = DisplayEmail(

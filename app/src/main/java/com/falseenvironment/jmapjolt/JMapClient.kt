@@ -247,7 +247,8 @@ class JMapClient(private val context: Context) {
         connectedAccount: ConnectedAccount,
         mailboxId: String? = null,
         limit: Long = DEFAULT_EMAIL_LIMIT,
-        position: Long = 0
+        position: Long = 0,
+        anchorId: String? = null
     ): List<EmailSummary> = withContext(Dispatchers.IO) {
         val client = newClient(connectedAccount)
         client.use { jmapClient ->
@@ -256,7 +257,7 @@ class JMapClient(private val context: Context) {
                 ?: throw IllegalStateException("No mail account found")
 
             if (!mailboxId.isNullOrBlank()) {
-                return@withContext fetchEmailsForMailbox(jmapClient, accountId, mailboxId, limit, position)
+                return@withContext fetchEmailsForMailbox(jmapClient, accountId, mailboxId, limit, position, anchorId)
             }
 
             val inboxIds = queryMailboxIds(jmapClient, accountId, JSONObject().put("role", "inbox"))
@@ -265,7 +266,7 @@ class JMapClient(private val context: Context) {
             }
 
             for (candidate in inboxIds) {
-                val result = fetchEmailsForMailbox(jmapClient, accountId, candidate, limit, position)
+                val result = fetchEmailsForMailbox(jmapClient, accountId, candidate, limit, position, anchorId)
                 if (result.isNotEmpty()) return@withContext result
             }
 
@@ -605,7 +606,8 @@ class JMapClient(private val context: Context) {
     suspend fun fetchStarredEmails(
         connectedAccount: ConnectedAccount,
         limit: Long = DEFAULT_EMAIL_LIMIT,
-        position: Long = 0
+        position: Long = 0,
+        anchorId: String? = null
     ): List<EmailSummary> = withContext(Dispatchers.IO) {
         val client = newClient(connectedAccount)
         client.use { jmapClient ->
@@ -627,7 +629,14 @@ class JMapClient(private val context: Context) {
                 .accountId(accountId)
                 .filter(filter)
                 .sort(arrayOf(rs.ltt.jmap.common.entity.Comparator("receivedAt", false)))
-                .position(position)
+                .apply {
+                    if (anchorId != null) {
+                        anchor(anchorId)
+                        anchorOffset(1)
+                    } else {
+                        position(position)
+                    }
+                }
                 .limit(limit)
                 .build()
 
@@ -681,7 +690,8 @@ class JMapClient(private val context: Context) {
         accountId: String,
         mailboxId: String?,
         limit: Long = DEFAULT_EMAIL_LIMIT,
-        position: Long = 0
+        position: Long = 0,
+        anchorId: String? = null
     ): List<EmailSummary> {
         val filter = if (!mailboxId.isNullOrBlank()) {
             rs.ltt.jmap.common.entity.filter.EmailFilterCondition.builder().inMailbox(mailboxId).build()
@@ -691,7 +701,15 @@ class JMapClient(private val context: Context) {
             .accountId(accountId)
             .filter(filter)
             .sort(arrayOf(rs.ltt.jmap.common.entity.Comparator("receivedAt", false)))
-            .position(position)
+            .apply {
+                // An anchor survives new mail arriving above the window; position does not.
+                if (anchorId != null) {
+                    anchor(anchorId)
+                    anchorOffset(1)
+                } else {
+                    position(position)
+                }
+            }
             .limit(limit)
             .build()
 
@@ -962,7 +980,8 @@ class JMapClient(private val context: Context) {
         connectedAccount: ConnectedAccount,
         keyword: String,
         limit: Long = DEFAULT_EMAIL_LIMIT,
-        position: Long = 0
+        position: Long = 0,
+        anchorId: String? = null
     ): List<EmailSummary> = withContext(Dispatchers.IO) {
         val client = newClient(connectedAccount)
         client.use { jmapClient ->
@@ -984,7 +1003,14 @@ class JMapClient(private val context: Context) {
                 .accountId(accountId)
                 .filter(filter)
                 .sort(arrayOf(rs.ltt.jmap.common.entity.Comparator("receivedAt", false)))
-                .position(position)
+                .apply {
+                    if (anchorId != null) {
+                        anchor(anchorId)
+                        anchorOffset(1)
+                    } else {
+                        position(position)
+                    }
+                }
                 .limit(limit)
                 .build()
 

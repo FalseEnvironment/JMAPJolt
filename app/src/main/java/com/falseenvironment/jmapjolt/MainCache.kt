@@ -39,6 +39,7 @@ internal fun MainActivity.fetchAllFoldersBackground() {
                 val newEmailsList = fresh.map {
                     DisplayEmail(it.id, it.subject, it.from, it.fromEmail, it.preview, it.fullBody, it.seen, it.isStarred, it.receivedAt, toEmail = it.toEmail, ccEmail = it.ccEmail, bccEmail = it.bccEmail, attachments = it.attachments, labels = it.keywords.toList())
                 }
+                fresh.lastOrNull()?.id?.let { folderPageAnchors[folderSyncKey(navId)] = it }
                 val merged = withLocalBodies(navId, newEmailsList)
                 folderCache[navId] = merged
 

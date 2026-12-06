@@ -427,6 +427,10 @@ class MainActivity : AppCompatActivity() {
     // inbox threading adds members that live in other mailboxes, and counting those
     // would skip rows when asking for the next page's position.
     internal var folderQueryCount = 0
+    // Last server summary loaded for a folder ("account|folder" key). The next page
+    // queries from this anchor, so new mail arriving at the top cannot shift the window.
+    internal val folderPageAnchors: MutableMap<String, String> =
+        java.util.concurrent.ConcurrentHashMap()
     internal lateinit var emailAdapter: EmailAdapter
     internal lateinit var jmapClient: JMapClient
     internal var connectedAccount: JMapClient.ConnectedAccount? = null
@@ -2304,6 +2308,13 @@ class MainActivity : AppCompatActivity() {
                                         } else {
                                             jmapClient.fetchEmails(account, mailboxId, emailLimit)
                                         }
+                                // The oldest row of this window is the stable cursor for
+                                // the next page; new mail at the top cannot shift it.
+                                if (fresh.isEmpty()) {
+                                    folderPageAnchors.remove(folderSyncKey(currentFolderId))
+                                } else {
+                                    folderPageAnchors[folderSyncKey(currentFolderId)] = fresh.last().id
+                                }
                                 // Cache the server truth for the next delta pass; optimistic
                                 // state is applied later and never stored here.
                                 folderSummaryCache.put(summaryKey, fresh.associateBy { it.id })
