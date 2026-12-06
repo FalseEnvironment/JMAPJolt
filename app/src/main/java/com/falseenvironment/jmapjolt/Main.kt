@@ -1303,8 +1303,10 @@ class MainActivity : AppCompatActivity() {
         detailBody.setBackgroundColor(wvBgInt)
         // Show cached body immediately (zero latency) or a shimmer skeleton while fetching.
         val bodyAvailableNow = email.fullBody.isNotBlank()
-        detailWebView.loadEmailHtml(detailHtml(email))
+        // Apply the image preference before the load starts: setting it after
+        // loadEmailHtml leaves a cached body's image requests on the old value.
         detailWebView.settings.blockNetworkImage = !EmailWebView.isImageLoadingEnabled(this)
+        detailWebView.loadEmailHtml(detailHtml(email))
 
         lifecycleScope.launch {
             try {
