@@ -395,16 +395,32 @@ private suspend fun MainActivity.searchOnServer(
         R.id.nav_trash -> "trash"
         else -> null
     }
+    // Label names are not part of the email text; match them as keywords too.
+    val labelKeywords = labels
+        .filter { it.name.contains(text, ignoreCase = true) }
+        .map { it.keyword }
     return when {
-        scope == null -> jmapClient.searchEmails(account, text, anchorId = anchorId)
+        scope == null -> jmapClient.searchEmails(
+            account, text, labelKeywords = labelKeywords, anchorId = anchorId
+        )
         scope == R.id.nav_favourite -> jmapClient.searchEmails(
             account, text, keyword = "\$flagged", excludeRoles = listOf("trash", "junk"),
-            anchorId = anchorId
+            labelKeywords = labelKeywords, anchorId = anchorId
         )
         role != null -> resolveMailboxIdByRole(account, role)
-            ?.let { jmapClient.searchEmails(account, text, mailboxId = it, anchorId = anchorId) }
+            ?.let {
+                jmapClient.searchEmails(
+                    account, text, mailboxId = it,
+                    labelKeywords = labelKeywords, anchorId = anchorId
+                )
+            }
         else -> scope.let { subfolderNavIds[it] }
-            ?.let { jmapClient.searchEmails(account, text, mailboxId = it, anchorId = anchorId) }
+            ?.let {
+                jmapClient.searchEmails(
+                    account, text, mailboxId = it,
+                    labelKeywords = labelKeywords, anchorId = anchorId
+                )
+            }
     }
 }
 

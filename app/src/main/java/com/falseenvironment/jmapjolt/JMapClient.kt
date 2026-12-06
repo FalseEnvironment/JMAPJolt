@@ -25,6 +25,8 @@ import rs.ltt.jmap.common.entity.Email
 import rs.ltt.jmap.common.entity.EmailAddress
 import rs.ltt.jmap.common.entity.EmailBodyPart
 import rs.ltt.jmap.common.entity.EmailSubmission
+import rs.ltt.jmap.common.entity.filter.Filter
+import rs.ltt.jmap.common.entity.filter.FilterOperator
 import rs.ltt.jmap.common.method.call.email.SetEmailMethodCall
 import rs.ltt.jmap.common.method.call.submission.SetEmailSubmissionMethodCall
 import rs.ltt.jmap.common.method.call.identity.GetIdentityMethodCall
@@ -286,6 +288,7 @@ class JMapClient(private val context: Context) {
         mailboxId: String? = null,
         keyword: String? = null,
         excludeRoles: List<String> = emptyList(),
+        labelKeywords: List<String> = emptyList(),
         limit: Long = DEFAULT_EMAIL_LIMIT,
         position: Long = 0,
         anchorId: String? = null
@@ -300,12 +303,29 @@ class JMapClient(private val context: Context) {
                 queryMailboxIds(jmapClient, accountId, JSONObject().put("role", role))
             }.distinct().toTypedArray()
 
-            val filter = rs.ltt.jmap.common.entity.filter.EmailFilterCondition.builder()
-                .text(query)
+            val scopeFilter = rs.ltt.jmap.common.entity.filter.EmailFilterCondition.builder()
                 .also { if (!mailboxId.isNullOrBlank()) it.inMailbox(mailboxId) }
                 .also { if (keyword != null) it.hasKeyword(keyword) }
                 .also { if (excludeIds.isNotEmpty()) it.inMailboxOtherThan(excludeIds) }
                 .build()
+            val hasScope = !mailboxId.isNullOrBlank() || keyword != null || excludeIds.isNotEmpty()
+
+            val textFilter: Filter<Email> =
+                rs.ltt.jmap.common.entity.filter.EmailFilterCondition.builder()
+                    .text(query)
+                    .build()
+            // A label name is not part of the email text, so also match emails carrying
+            // a label whose name contains the query.
+            val labelFilters = labelKeywords.map { label ->
+                rs.ltt.jmap.common.entity.filter.EmailFilterCondition.builder()
+                    .hasKeyword(label)
+                    .build()
+            }
+            val searchFilter: Filter<Email> =
+                if (labelFilters.isEmpty()) textFilter
+                else FilterOperator.or(*(listOf(textFilter) + labelFilters).toTypedArray())
+            val filter: Filter<Email> =
+                if (hasScope) FilterOperator.and(scopeFilter, searchFilter) else searchFilter
 
             val queryCall = rs.ltt.jmap.common.method.call.email.QueryEmailMethodCall.builder()
                 .accountId(accountId)
