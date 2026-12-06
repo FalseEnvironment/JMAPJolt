@@ -31,6 +31,11 @@ class AuthErrorTest {
     }
 
     @Test
+    fun deadOAuthGrantIsAnAuthFailure() {
+        assertTrue(AuthError.isAuthFailure(OAuthReauthRequired("grant revoked")))
+    }
+
+    @Test
     fun sseRejectionIsAnAuthFailure() {
         val unauthorized = IllegalStateException("outer", SseAuthFailure(401))
         assertTrue(AuthError.isUnauthorized(unauthorized))

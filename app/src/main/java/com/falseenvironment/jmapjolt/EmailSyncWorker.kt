@@ -62,8 +62,32 @@ class EmailSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
             Result.success()
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
+            if (AuthError.isAuthFailure(e)) {
+                // A rejected credential never heals with another run: stop the periodic
+                // fallback instead of retrying every 15 minutes until the app is opened.
+                Log.w(TAG, "Credentials rejected (${e::class.java.simpleName}); no retry")
+                clearRejectedOAuthTokens()
+                // A per-account push worker must not tear down the fallback that still
+                // serves the other accounts; only the all-accounts periodic pass does.
+                if (inputData.getString(KEY_ACCOUNT_EMAIL) == null) {
+                    cancel(applicationContext)
+                }
+                return Result.failure()
+            }
             Log.e(TAG, "Email sync worker failed", e)
             if (runAttemptCount < 3) Result.retry() else Result.failure()
+        }
+    }
+
+    /** A dead OAuth grant is cleared so the next sign-in starts from a clean state. */
+    private fun clearRejectedOAuthTokens() {
+        val email = inputData.getString(KEY_ACCOUNT_EMAIL) ?: return
+        val account = runCatching {
+            BackgroundEmailSyncReceiver.readAllAccounts(applicationContext)
+                .firstOrNull { it.email.equals(email, ignoreCase = true) }
+        }.getOrNull() ?: return
+        if (account.authType == AuthType.OAUTH) {
+            OAuthTokenStore.clear(applicationContext, account.email)
         }
     }
 

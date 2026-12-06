@@ -37,7 +37,9 @@ object AuthError {
     fun isAuthFailure(error: Throwable): Boolean =
         isUnauthorized(error) ||
             statusOf(error) == 403 ||
-            causes(error).any { it is SseAuthFailure && it.status == 403 }
+            causes(error).any {
+                (it is SseAuthFailure && it.status == 403) || it is OAuthReauthRequired
+            }
 
     /** True when the access token itself was refused (401), not merely a forbidden operation. */
     fun isUnauthorized(error: Throwable): Boolean {

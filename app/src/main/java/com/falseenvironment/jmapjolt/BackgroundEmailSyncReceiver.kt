@@ -37,7 +37,25 @@ class BackgroundEmailSyncReceiver {
         suspend fun fetchAndNotify(context: Context) {
             val accounts = readAllAccounts(context)
             if (accounts.isEmpty()) Log.w(TAG, "fetchAndNotify: no accounts")
-            accounts.forEach { fetchAndNotify(context, it) }
+            var authFailure: Throwable? = null
+            var succeeded = 0
+            accounts.forEach { account ->
+                try {
+                    fetchAndNotify(context, account)
+                    succeeded++
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // One dead grant must not take the other accounts' fallback down with
+                    // it; clear it, keep going, and fail the whole pass only if none worked.
+                    if (!AuthError.isAuthFailure(e)) throw e
+                    authFailure = e
+                    if (account.authType == AuthType.OAUTH) {
+                        OAuthTokenStore.clear(context, account.email)
+                    }
+                }
+            }
+            if (succeeded == 0 && authFailure != null) throw authFailure!!
         }
 
         /**
