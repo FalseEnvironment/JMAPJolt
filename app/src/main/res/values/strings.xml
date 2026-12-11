@@ -143,6 +143,7 @@
     <string name="settings_sse_subtitle">Not recommended. Requires the run-in-background permission and shows a persistent notification</string>
     <string name="settings_sse_denied_background">Direct Server Push disabled</string>
     <string name="settings_unifiedpush_subtitle">Recommended. Instant push for new mail</string>
+    <string name="settings_unifiedpush_notifications_blocked">Notifications are blocked. Tap to enable them in system settings.</string>
     <string name="settings_unifiedpush_state_pending">Registering with the server…</string>
     <string name="settings_unifiedpush_state_verifying">Waiting for server verification…</string>
     <string name="settings_unifiedpush_state_no_endpoint">Waiting for the UnifiedPush distributor…</string>

@@ -1,8 +1,11 @@
 package com.falseenvironment.jmapjolt
 
 import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import android.util.Log
 import android.view.View
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -30,6 +33,22 @@ internal fun MainActivity.updateUnifiedPushStatus() {
         settingsUnifiedPushStatus.visibility = View.GONE
         return
     }
+    // Pushes can arrive and be handled while Android silently drops every notification:
+    // surface that here instead of leaving a working subscription looking broken.
+    if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+        settingsUnifiedPushStatus.visibility = View.VISIBLE
+        settingsUnifiedPushStatus.setText(R.string.settings_unifiedpush_notifications_blocked)
+        settingsUnifiedPushStatus.isClickable = true
+        settingsUnifiedPushStatus.setOnClickListener {
+            startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            )
+        }
+        return
+    }
+    settingsUnifiedPushStatus.setOnClickListener(null)
+    settingsUnifiedPushStatus.isClickable = false
     val statusEmail = PushSubscriptionManager.statusEmail(this)
     val currentEmail = connectedAccount?.email
     // A state recorded for a different account says nothing about the one on screen.
