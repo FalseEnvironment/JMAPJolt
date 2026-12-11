@@ -33,12 +33,60 @@ import java.util.Locale
  * old selection tint was `background * 0.85`, which is black on the OLED theme.
  */
 internal fun MainActivity.emailRowBackground(selected: Boolean): Drawable {
-    val fill = if (selected) tokens.accentSoft(currentAccentColor.toColorInt()) else Color.TRANSPARENT
+    val ripple = ColorStateList.valueOf(tokens.stateLayer())
+    if (!selected) {
+        return RippleDrawable(ripple, ColorDrawable(Color.TRANSPARENT), null)
+    }
+    // Rounded selection card inset from its neighbours. The custom drawable
+    // reports no padding, so the inset is visual only and never shifts the row.
+    val density = resources.displayMetrics.density
+    val insetX = (2 * density).toInt()
+    val insetY = (2 * density).toInt()
+    val radius = 16 * density
+    val accent = currentAccentColor.toColorInt()
     return RippleDrawable(
-        ColorStateList.valueOf(tokens.stateLayer()),
-        ColorDrawable(fill),
-        null
+        ripple,
+        InsetRoundedDrawable(tokens.accentSoft(accent), insetX, insetY, radius),
+        InsetRoundedDrawable(Color.WHITE, insetX, insetY, radius),
     )
+}
+
+/** A rounded, inset fill used as a row background; contributes no view padding. */
+private class InsetRoundedDrawable(
+    color: Int,
+    private val insetX: Int,
+    private val insetY: Int,
+    private val radius: Float,
+) : Drawable() {
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        .apply { this.color = color }
+    private val card = android.graphics.RectF()
+
+    override fun draw(canvas: android.graphics.Canvas) {
+        val bounds = bounds
+        card.set(
+            (bounds.left + insetX).toFloat(),
+            (bounds.top + insetY).toFloat(),
+            (bounds.right - insetX).toFloat(),
+            (bounds.bottom - insetY).toFloat(),
+        )
+        canvas.drawRoundRect(card, radius, radius, paint)
+    }
+
+    override fun setAlpha(alpha: Int) {
+        paint.alpha = alpha
+    }
+
+    override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
+        paint.colorFilter = colorFilter
+    }
+
+    override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+
+    override fun getPadding(padding: android.graphics.Rect): Boolean {
+        padding.set(0, 0, 0, 0)
+        return false
+    }
 }
 
 internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.Adapter<EmailAdapter.EmailHolder>() {
