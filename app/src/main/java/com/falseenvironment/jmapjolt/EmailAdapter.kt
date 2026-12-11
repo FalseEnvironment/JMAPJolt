@@ -8,6 +8,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.RippleDrawable
 import android.text.format.DateUtils
 import android.util.Log
+import android.util.LruCache
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -90,6 +91,20 @@ private class InsetRoundedDrawable(
 }
 
 internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.Adapter<EmailAdapter.EmailHolder>() {
+
+    // Code extraction runs regexes over subject + preview; keep the result for the
+    // adapter's lifetime instead of repeating it on every scroll rebind.
+    private val verificationCodeCache = LruCache<String, String>(128)
+
+    private fun verificationCodeFor(item: DisplayEmail): String? {
+        val key = "${item.id}|${item.subject.length}:${item.subject.hashCode()}|" +
+            "${item.preview.length}:${item.preview.hashCode()}"
+        val cached = verificationCodeCache.get(key)
+        if (cached != null) return cached.ifEmpty { null }
+        val code = VerificationCode.find(item.subject, item.preview).orEmpty()
+        verificationCodeCache.put(key, code)
+        return code.ifEmpty { null }
+    }
 
     init {
         // Stable ids let RecyclerView match rows across full rebinds
@@ -637,7 +652,7 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
         holder.title.text = item.subject
         holder.subtitle.text = item.preview
 
-        val verificationCode = VerificationCode.find(item.subject, item.preview)
+        val verificationCode = verificationCodeFor(item)
             ?.takeIf { VerificationCode.isFresh(item.receivedAt) }
         holder.itemView.touchDelegate = null
         if (verificationCode != null) {
@@ -658,12 +673,18 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
             holder.codeChip.setTextColor(accent)
             holder.codeChip.compoundDrawableTintList = ColorStateList.valueOf(accent)
             holder.codeChip.setOnClickListener {
-                copyToClipboard(
-                    activity,
-                    activity.getString(R.string.verification_code_label),
-                    verificationCode,
-                )
-                activity.showThemedSnackbar(activity.getString(R.string.verification_code_copied))
+                if (activity.selectedEmails.isNotEmpty()) {
+                    activity.toggleSelection(item.id)
+                } else {
+                    copyToClipboard(
+                        activity,
+                        activity.getString(R.string.verification_code_label),
+                        verificationCode,
+                    )
+                    activity.showThemedSnackbar(
+                        activity.getString(R.string.verification_code_copied)
+                    )
+                }
             }
             // 48dp touch target around the 28dp pill, without growing the row.
             holder.itemView.post {
