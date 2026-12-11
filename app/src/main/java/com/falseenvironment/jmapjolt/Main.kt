@@ -2768,6 +2768,10 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         onboardingPermRefresh?.invoke()
+        // The push handshake can finish (or the notification permission change) while this
+        // activity is not receiving broadcasts: re-read the stored state on every resume so
+        // Settings cannot keep showing a stale "waiting for verification".
+        updateUnifiedPushStatus()
         if (JmapEventSourceService.isEnabled(this) &&
             BackgroundEmailSyncReceiver.readCurrentAccount(this) != null) {
             JmapEventSourceService.start(this)
