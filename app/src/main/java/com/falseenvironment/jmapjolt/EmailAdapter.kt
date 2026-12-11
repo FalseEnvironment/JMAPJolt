@@ -99,6 +99,7 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
         val subtitle: TextView = root.findViewById(2) // preview
         val dateText: TextView = root.findViewById(6)
         val unreadDot: android.view.View = root.findViewById(34)
+        val codeChip: TextView = root.findViewById(40)
     }
 
     @android.annotation.SuppressLint("ResourceType")
@@ -208,6 +209,31 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { topMargin = (2 * dp).toInt() }
         }
+        // One-time code from a sign-in mail: a compact chip that copies it on tap.
+        // It renders 28dp tall; the 48dp touch target is added with a TouchDelegate
+        // in onBindViewHolder so the row does not grow like a button.
+        val copyIcon = androidx.core.content.ContextCompat
+            .getDrawable(activity, R.drawable.ic_lucide_copy)?.mutate()
+        copyIcon?.setBounds(0, 0, (14 * dp).toInt(), (14 * dp).toInt())
+        val codeChip = TextView(activity).apply {
+            id = 40
+            typeRole(TextRole.Xs)
+            setTypeface(null, Typeface.BOLD)
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER
+            minHeight = (28 * dp).toInt()
+            setPadding((8 * dp).toInt(), 0, (8 * dp).toInt(), 0)
+            compoundDrawablePadding = (6 * dp).toInt()
+            setCompoundDrawablesRelative(null, null, copyIcon, null)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = (4 * dp).toInt() }
+            isClickable = true
+            isFocusable = true
+            visibility = android.view.View.GONE
+        }
         // Conversation pill (count + chat icon, accent). Placed in the date row so
         // it aligns with the date, just like a normal email's date line.
         val threadPill = LinearLayout(activity).apply {
@@ -238,13 +264,15 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
         textWrap.addView(senderTv)
         textWrap.addView(subjectTv)
         textWrap.addView(previewTv)
+        textWrap.addView(codeChip)
 
-        // Right column: date (top) + star (bottom, larger hitbox)
+        // Right column: date and star stacked, both pinned top-right. No weight,
+        // so the star keeps the same position under the date on every row.
         val rightWrap = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.END
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         val dText = TextView(activity).apply {
             id = 6
@@ -339,20 +367,17 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
             })
             addView(dText)
         }
-        val starSpacer = android.widget.Space(activity).apply {
-            layoutParams = LinearLayout.LayoutParams(1, 0, 1f)
-        }
         val starPad = (14 * dp).toInt()
         val starBtn = ImageView(activity).apply {
             id = 7
             setImageResource(R.drawable.ic_lucide_star)
             val starSize = (48 * dp).toInt()
             layoutParams = LinearLayout.LayoutParams(starSize, starSize)
-            setPadding(starPad, starPad, starPad, starPad)
+            // Keep the 48dp hit target but push the visible glyph to the right edge.
+            setPadding((24 * dp).toInt(), starPad, (4 * dp).toInt(), starPad)
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
         rightWrap.addView(dateRow)
-        rightWrap.addView(starSpacer)
         rightWrap.addView(starBtn)
 
         contentLayout.addView(avatarContainer)
@@ -519,7 +544,7 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
         // Indent child rows so an expanded conversation reads as a chat thread.
         holder.contentLayout.setPadding(
             (if (isChild) 34 else 12).let { (it * dp).toInt() },
-            (12 * dp).toInt(), (12 * dp).toInt(), (12 * dp).toInt())
+            (12 * dp).toInt(), (4 * dp).toInt(), (12 * dp).toInt())
         val themeTokens = activity.tokens
         val primaryColor = themeTokens.textPrimary
         val secondaryColor = themeTokens.textSecondary
@@ -563,6 +588,55 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
         holder.senderText.text = senderName
         holder.title.text = item.subject
         holder.subtitle.text = item.preview
+
+        val verificationCode = VerificationCode.find(item.subject, item.preview)
+            ?.takeIf { VerificationCode.isFresh(item.receivedAt) }
+        holder.itemView.touchDelegate = null
+        if (verificationCode != null) {
+            holder.codeChip.visibility = android.view.View.VISIBLE
+            holder.codeChip.text = verificationCode
+            holder.codeChip.contentDescription =
+                activity.getString(R.string.verification_code_copy_cd, verificationCode)
+            val accent = themeTokens.accentOnGround(accentColor)
+            val pill = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 8 * dp
+                setColor(themeTokens.surfaceCard)
+                setStroke((1 * dp).toInt().coerceAtLeast(1), themeTokens.divider)
+            }
+            holder.codeChip.background = RippleDrawable(
+                ColorStateList.valueOf(themeTokens.stateLayer()), pill, null
+            )
+            holder.codeChip.setTextColor(accent)
+            holder.codeChip.compoundDrawableTintList = ColorStateList.valueOf(accent)
+            holder.codeChip.setOnClickListener {
+                copyToClipboard(
+                    activity,
+                    activity.getString(R.string.verification_code_label),
+                    verificationCode,
+                )
+                activity.showThemedSnackbar(activity.getString(R.string.verification_code_copied))
+            }
+            // 48dp touch target around the 28dp pill, without growing the row.
+            holder.itemView.post {
+                if (holder.codeChip.visibility == android.view.View.VISIBLE &&
+                    holder.codeChip.text.toString() == verificationCode
+                ) {
+                    val hit = android.graphics.Rect()
+                    (holder.itemView as android.view.ViewGroup)
+                        .offsetDescendantRectToMyCoords(holder.codeChip, hit)
+                    val min = (48 * dp).toInt()
+                    val dx = ((min - hit.width()) / 2).coerceAtLeast(0)
+                    val dy = ((min - hit.height()) / 2).coerceAtLeast(0)
+                    hit.inset(-dx, -dy)
+                    holder.itemView.touchDelegate =
+                        android.view.TouchDelegate(hit, holder.codeChip)
+                }
+            }
+        } else {
+            holder.codeChip.visibility = android.view.View.GONE
+            holder.codeChip.setOnClickListener(null)
+        }
 
         // Drafts are always shown as read — their seen state is irrelevant. Sent mail
         // keeps its real seen state so unread copies still get the bold subject + dot.
@@ -702,6 +776,8 @@ internal class EmailAdapter(private val activity: MainActivity) : RecyclerView.A
         holder.chevron.visibility = android.view.View.GONE
         holder.chevron.setOnClickListener(null)
         holder.threadPill.visibility = android.view.View.GONE
+        holder.codeChip.visibility = android.view.View.GONE
+        holder.codeChip.setOnClickListener(null)
         holder.colorStrip.visibility = android.view.View.GONE
         holder.starButton.visibility = android.view.View.GONE
         holder.avatarContainer.visibility = android.view.View.GONE

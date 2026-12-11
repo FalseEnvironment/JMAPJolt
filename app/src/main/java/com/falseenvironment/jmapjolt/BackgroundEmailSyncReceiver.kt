@@ -296,11 +296,30 @@ class BackgroundEmailSyncReceiver {
                 // server ID so re-syncs don't create duplicates.
                 newEmails.forEach { email ->
                     val notifId = EMAIL_INDIVIDUAL_BASE + (email.id.hashCode() and 0x7FFFFFFF) % 10_000
-                    val n = NotificationCompat.Builder(context, EMAIL_CHANNEL_ID)
+                    val code = VerificationCode.find(email.subject, email.preview)
+                    val sender = senderName(email.from, email.fromEmail)
+                    val subject = cleanSubject(email.subject)
+                    val body = notificationBody(email)
+                    val builder = NotificationCompat.Builder(context, EMAIL_CHANNEL_ID)
                         .setSmallIcon(R.drawable.ic_notification)
-                        .setContentTitle(senderName(email.from, email.fromEmail))
-                        .setContentText(cleanSubject(email.subject))
-                        .setStyle(NotificationCompat.BigTextStyle().bigText(notificationBody(email)))
+                        .setContentTitle(sender)
+                        .setContentText(
+                            if (code != null) {
+                                context.getString(R.string.verification_code_line, code)
+                            } else {
+                                subject
+                            }
+                        )
+                        .setStyle(
+                            NotificationCompat.BigTextStyle().bigText(
+                                if (code != null) {
+                                    context.getString(R.string.verification_code_line, code) +
+                                        "\n\n" + body
+                                } else {
+                                    body
+                                }
+                            )
+                        )
                         .setContentIntent(appIntent)
                         .setAutoCancel(true)
                         .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -310,8 +329,14 @@ class BackgroundEmailSyncReceiver {
                         .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
                         .setWhen(email.receivedAt.takeIf { it > 0L } ?: System.currentTimeMillis())
                         .setShowWhen(true)
-                        .build()
-                    nm.notify(notifId, n)
+                    if (code != null) {
+                        builder.addAction(
+                            0,
+                            context.getString(R.string.verification_code_copy_action),
+                            copyCodeIntent(context, code, notifId)
+                        )
+                    }
+                    nm.notify(notifId, builder.build())
                 }
 
                 // Group summary — always required on Android 7+ to bundle the group;
@@ -321,7 +346,11 @@ class BackgroundEmailSyncReceiver {
                         R.string.background_sync_notification_group, newEmails.size))
                 newEmails.take(6).forEach { email ->
                     val sender = senderName(email.from, email.fromEmail)
-                    val line = SpannableString("$sender  ${cleanSubject(email.subject)}")
+                    val code = VerificationCode.find(email.subject, email.preview)
+                    val line = SpannableString(
+                        if (code != null) "$sender  $code"
+                        else "$sender  ${cleanSubject(email.subject)}"
+                    )
                     line.setSpan(StyleSpan(Typeface.BOLD), 0, sender.length,
                         Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
                     inboxStyle.addLine(line)
@@ -417,6 +446,16 @@ class BackgroundEmailSyncReceiver {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
         }
+
+        private fun copyCodeIntent(context: Context, code: String, requestCode: Int): PendingIntent =
+            PendingIntent.getBroadcast(
+                context,
+                requestCode,
+                Intent(context, NotificationActionReceiver::class.java)
+                    .setAction(NotificationActionReceiver.ACTION_COPY_CODE)
+                    .putExtra(NotificationActionReceiver.EXTRA_CODE, code),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
 
         private fun createNotificationChannels(context: Context) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return

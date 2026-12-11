@@ -160,6 +160,11 @@
     <string name="settings_unifiedpush_test_body">JMAPJolt test notification</string>
     <string name="background_sync_notification_channel">New email checks</string>
     <string name="background_sync_status_channel">Email sync status</string>
+    <string name="verification_code_label">Verification code</string>
+    <string name="verification_code_line">Verification code: %1$s</string>
+    <string name="verification_code_copy_action">Copy code</string>
+    <string name="verification_code_copy_cd">Copy verification code %1$s</string>
+    <string name="verification_code_copied">Code copied</string>
     <string name="background_sync_notification_group">%1$d new emails</string>
     <string name="background_sync_updating_title">Updating mailbox</string>
     <string name="background_sync_updating_text">Checking for new email…</string>

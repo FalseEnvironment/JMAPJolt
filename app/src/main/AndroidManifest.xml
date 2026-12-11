@@ -120,6 +120,11 @@
             android:name=".OutboxActionReceiver"
             android:exported="false" />
 
+        <!-- Copy a verification code from a notification. Explicit intents only. -->
+        <receiver
+            android:name=".NotificationActionReceiver"
+            android:exported="false" />
+
         <activity
             android:name=".InboxWidgetConfigActivity"
             android:exported="false"
