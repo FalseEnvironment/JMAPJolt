@@ -1026,6 +1026,7 @@ class MainActivity : AppCompatActivity() {
             // email-sync job left over from an older build (WorkManager persists it).
             EmailSyncWorker.cancel(this)
         }
+        handleLoginRequiredIntent(intent)
         // After the session restore decided the initial screen, honor a pending calendar
         // widget tap so it lands on the calendar (WEEK) instead of the inbox.
         applyPendingCalendarIntent()
@@ -2755,6 +2756,7 @@ class MainActivity : AppCompatActivity() {
         handleOutboxIntent(intent)
         handleWidgetIntent(intent)
         handleCalendarIntent(intent)
+        handleLoginRequiredIntent(intent)
         applyPendingCalendarIntent()
     }
 
@@ -2835,6 +2837,9 @@ class MainActivity : AppCompatActivity() {
         internal const val EXTRA_NEW_EVENT = "open_calendar_new_event"
         internal const val EXTRA_OPEN_EVENT_START = "open_calendar_event_start"
         internal const val EXTRA_OPEN_DRAWER = "open_drawer"
+        // Set by the widget config screen when no account is signed in: open the app
+        // on login and explain why, instead of showing a dead-end config page.
+        internal const val EXTRA_LOGIN_REQUIRED = "login_required"
 
         // Pull-to-refresh trigger distance (default is ~64dp; raised to avoid
         // accidental refreshes while swiping the top email row horizontally).

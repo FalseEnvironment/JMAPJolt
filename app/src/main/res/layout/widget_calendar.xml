@@ -14,8 +14,8 @@
         android:gravity="center_vertical"
         android:paddingStart="12dp"
         android:paddingEnd="8dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="8dp">
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp">
 
         <TextView
             android:id="@+id/widgetTitle"
@@ -30,26 +30,26 @@
 
         <ImageView
             android:id="@+id/widgetAdd"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:padding="4dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:padding="14dp"
             android:src="@drawable/ic_widget_plus"
             android:contentDescription="@string/widget_calendar_add" />
 
         <ImageView
             android:id="@+id/widgetRefresh"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:padding="6dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:padding="14dp"
             android:src="@android:drawable/ic_popup_sync"
             android:contentDescription="@string/widget_refresh" />
 
         <ProgressBar
             android:id="@+id/widgetRefreshProgress"
             style="?android:attr/progressBarStyleSmall"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:padding="6dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:padding="14dp"
             android:indeterminate="true"
             android:visibility="gone" />
     </LinearLayout>

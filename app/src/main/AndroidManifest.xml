@@ -59,6 +59,7 @@
 
         <receiver
             android:name=".InboxWidgetProvider"
+            android:label="@string/widget_inbox_label"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -75,6 +76,7 @@
 
         <receiver
             android:name=".CalendarWidgetProvider"
+            android:label="@string/widget_calendar_label"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -91,6 +93,7 @@
 
         <receiver
             android:name=".CalendarWeekWidgetProvider"
+            android:label="@string/widget_week_label"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

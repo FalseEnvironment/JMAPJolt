@@ -35,6 +35,22 @@ class InboxWidgetConfigActivity : Activity() {
         }
 
         val accounts = WidgetSupport.savedAccountEmails(this)
+        // No accounts: the widget cannot show anything, so send the user to login
+        // instead of leaving them on a config page with nothing to pick.
+        if (accounts.isEmpty()) {
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .putExtra(MainActivity.EXTRA_LOGIN_REQUIRED, true)
+                    .addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    )
+            )
+            setResult(RESULT_CANCELED)
+            finish()
+            return
+        }
         // No choice to make with a single account — configure it and finish immediately.
         if (accounts.size == 1) {
             commit(accounts[0]); return
@@ -70,16 +86,6 @@ class InboxWidgetConfigActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(0, dp(4), 0, dp(16))
         })
-
-        if (accounts.isEmpty()) {
-            root.addView(TextView(this).apply {
-                setText(R.string.widget_config_no_accounts)
-                setTextColor(secondary)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            })
-            setContentView(scroll)
-            return
-        }
 
         // Unified inbox option (accent dot) — only offered with multiple accounts.
         if (accounts.size > 1) {

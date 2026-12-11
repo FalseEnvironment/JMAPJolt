@@ -93,6 +93,20 @@ import org.json.JSONObject
 import org.unifiedpush.android.connector.INSTANCE_DEFAULT
 import org.unifiedpush.android.connector.UnifiedPush
 
+/**
+ * Opened from the inbox widget's config screen with no account: land on login and
+ * say why, with the same in-app notice used everywhere else.
+ */
+internal fun MainActivity.handleLoginRequiredIntent(intent: Intent?) {
+    if (intent?.getBooleanExtra(MainActivity.EXTRA_LOGIN_REQUIRED, false) != true) return
+    intent.removeExtra(MainActivity.EXTRA_LOGIN_REQUIRED)
+    if (savedAccounts.isNotEmpty()) return
+    completeOnboardingToLogin()
+    window.decorView.post {
+        showThemedSnackbar(getString(R.string.login_required))
+    }
+}
+
 internal fun MainActivity.handleWidgetIntent(intent: Intent?) {
     intent?.getStringExtra(InboxWidgetProvider.EXTRA_OPEN_INBOX)?.let { selection ->
         intent.removeExtra(InboxWidgetProvider.EXTRA_OPEN_INBOX)
@@ -112,6 +126,12 @@ internal fun MainActivity.handleWidgetIntent(intent: Intent?) {
 }
 
 internal fun MainActivity.openWidgetInbox(selection: String) {
+    if (savedAccounts.isEmpty()) {
+        // Same landing as the config screen: login, not onboarding, with the reason.
+        completeOnboardingToLogin()
+        showThemedSnackbar(getString(R.string.login_required))
+        return
+    }
     if (composeContainer.visibility == View.VISIBLE) hideCompose()
     if (selection == WidgetSupport.UNIFIED || savedAccounts.size <= 1) {
         val navId = if (savedAccounts.size > 1) R.id.nav_unified_inbox else R.id.nav_inbox
