@@ -7,9 +7,10 @@ plugins {
 
 android {
     namespace = "com.falseenvironment.jmapjolt"
-    // Coil 3.6 requires compileSdk 37; targetSdk stays 36 until the release is ready to
-    // take on the API 37 behaviour changes.
+    // Coil 3.7 requires compileSdk 37.1; targetSdk stays 36 until the release is ready
+    // to take on the API 37 behaviour changes.
     compileSdk = 37
+    compileSdkMinor = 2
 
     buildFeatures {
         buildConfig = true
@@ -129,7 +130,7 @@ dependencies {
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-ktx:2.8.5")
     ksp("androidx.room:room-compiler:2.8.5")
-    implementation("net.zetetic:sqlcipher-android:4.20.0")
+    implementation("net.zetetic:sqlcipher-android:4.21.0")
     implementation("androidx.sqlite:sqlite:2.7.1")
 
     implementation("rs.ltt.jmap:jmap-client:0.9.0")
@@ -140,8 +141,8 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     // Coil 3 ships no network fetcher in the core artifact; the OkHttp one reuses the
     // OkHttp version jmap-client already brings in.
-    implementation("io.coil-kt.coil3:coil:3.6.3")
-    implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
+    implementation("io.coil-kt.coil3:coil:3.7.0")
+    implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
 
     // HTML parser behind the email body sanitizer (MIT).
     implementation("org.jsoup:jsoup:1.24.1")
