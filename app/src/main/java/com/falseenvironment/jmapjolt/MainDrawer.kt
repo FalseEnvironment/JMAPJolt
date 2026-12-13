@@ -133,6 +133,30 @@ internal fun MainActivity.showAddAccountDialog() {
         ).also { it.topMargin = (4 * dp).toInt() }
         setPadding(0, 0, (8 * dp).toInt(), (6 * dp).toInt())
     }
+
+    val errorText = TextView(this).apply {
+        typeRole(TextRole.Body)
+        setTextColor(textColor)
+        gravity = Gravity.CENTER
+        maxLines = 3
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 12 * dp
+            setColor(tokens.surfaceSnackbar)
+        }
+        setPadding((16 * dp).toInt(), (10 * dp).toInt(), (16 * dp).toInt(), (10 * dp).toInt())
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).also { it.bottomMargin = (8 * dp).toInt() }
+        visibility = View.GONE
+    }
+    fun showError(message: String) {
+        errorText.text = message
+        errorText.visibility = View.VISIBLE
+        errorText.announceForAccessibility(message)
+    }
+    root.addView(errorText)
     root.addView(btnRow)
 
     val dialog = AlertDialog.Builder(this)
@@ -169,14 +193,11 @@ internal fun MainActivity.showAddAccountDialog() {
     btnRow.addView(loginBtn)
 
     oauthBtn.setOnClickListener {
+        errorText.visibility = View.GONE
         val email = dialogEmail.text.toString().trim()
         val url = dialogServerUrl.text.toString().trim()
         if (email.isBlank() || url.isBlank()) {
-            android.widget.Toast.makeText(
-                this,
-                "Please fill in all fields",
-                android.widget.Toast.LENGTH_SHORT
-            ).show()
+            showError("Please fill in all fields")
             return@setOnClickListener
         }
         lifecycleScope.launch {
@@ -186,11 +207,7 @@ internal fun MainActivity.showAddAccountDialog() {
                 }
             }.getOrNull()
             if (authUrl == null) {
-                android.widget.Toast.makeText(
-                    this@showAddAccountDialog,
-                    getString(R.string.oauth_error_start),
-                    android.widget.Toast.LENGTH_LONG
-                ).show()
+                showError(getString(R.string.oauth_error_start))
                 return@launch
             }
             val opened = runCatching {
@@ -199,22 +216,19 @@ internal fun MainActivity.showAddAccountDialog() {
             if (opened) {
                 dialog.dismiss()
             } else {
-                android.widget.Toast.makeText(
-                    this@showAddAccountDialog,
-                    getString(R.string.oauth_error_no_browser),
-                    android.widget.Toast.LENGTH_LONG
-                ).show()
+                showError(getString(R.string.oauth_error_no_browser))
             }
         }
     }
 
     loginBtn.setOnClickListener {
+        errorText.visibility = View.GONE
         val email = dialogEmail.text.toString()
         val password = dialogPassword.text.toString()
         val url = dialogServerUrl.text.toString()
 
         if (email.isBlank() || password.isBlank() || url.isBlank()) {
-            android.widget.Toast.makeText(this, "Please fill in all fields", android.widget.Toast.LENGTH_SHORT).show()
+            showError("Please fill in all fields")
             return@setOnClickListener
         }
 
@@ -243,7 +257,7 @@ internal fun MainActivity.showAddAccountDialog() {
                 renderAccountHeader()
                 dialog.dismiss()
             } else {
-                android.widget.Toast.makeText(activity, result.errorMessage ?: "Failed to connect", android.widget.Toast.LENGTH_LONG).show()
+                showError(result.errorMessage ?: "Failed to connect")
                 loginBtn.isEnabled = true
             }
         }

@@ -417,7 +417,7 @@ internal fun MainActivity.showImageCropDialog(uri: android.net.Uri, onCropped: (
         null
     }
     if (source == null) {
-        android.widget.Toast.makeText(this, "Could not load image", android.widget.Toast.LENGTH_SHORT).show()
+        showThemedSnackbar("Could not load image")
         return
     }
 

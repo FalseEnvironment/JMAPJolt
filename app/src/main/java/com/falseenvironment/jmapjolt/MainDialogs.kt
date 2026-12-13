@@ -257,10 +257,10 @@ internal fun MainActivity.showLinkConfirmationDialog(url: String) {
                 if (scheme == "https" || scheme == "http" || scheme == "mailto") {
                     startActivity(Intent(Intent.ACTION_VIEW, uri))
                 } else {
-                    android.widget.Toast.makeText(this@showLinkConfirmationDialog, "Cannot open link", android.widget.Toast.LENGTH_SHORT).show()
+                    showThemedSnackbar("Cannot open link")
                 }
             } catch (_: Exception) {
-                android.widget.Toast.makeText(this@showLinkConfirmationDialog, "Cannot open link", android.widget.Toast.LENGTH_SHORT).show()
+                showThemedSnackbar("Cannot open link")
             }
         }
     })
