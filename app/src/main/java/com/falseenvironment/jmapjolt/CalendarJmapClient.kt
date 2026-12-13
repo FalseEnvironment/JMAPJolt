@@ -119,8 +119,8 @@ class CalendarJmapClient(private val context: Context) {
         from: Long,
         to: Long
     ): List<CalendarEvent> = withContext(Dispatchers.IO) {
-        // Stalwart interprets CalendarEvent/query after/before as LocalDateTime (no trailing Z),
-        // matching the Bulwark webmail client; sending a UTC "Z" value yields no results.
+        // Stalwart interprets CalendarEvent/query after/before as LocalDateTime (no
+        // trailing Z); sending a UTC "Z" value yields no results.
         val filter = JSONObject()
             .put("after", localDateTime(from))
             .put("before", localDateTime(to))
@@ -192,7 +192,7 @@ class CalendarJmapClient(private val context: Context) {
             put("uid", event.id)
             put("title", event.title)
             if (event.description.isNotBlank()) put("description", event.description)
-            put("start", localDateTime(event.start))
+            put("start", if (event.allDay) dateOnly(event.start) else localDateTime(event.start))
             put("duration", isoDuration(event.durationMinutes))
             put("calendarIds", JSONObject().put(event.jmapId?.let { defaultCalendarId } ?: defaultCalendarId, true))
             if (event.allDay) put("showWithoutTime", true) else put("timeZone", tz)
@@ -233,7 +233,7 @@ class CalendarJmapClient(private val context: Context) {
         val id = obj.optString("uid").takeIf { it.isNotBlank() } ?: obj.optString("id")
         if (id.isBlank()) return null
         val allDay = obj.optBoolean("showWithoutTime", false)
-        val tz = if (allDay) TimeZone.getDefault() else
+        val tz = if (allDay) CalendarPrefs.zone() else
             TimeZone.getTimeZone(obj.optString("timeZone", TimeZone.getDefault().id))
         val start = parseLocalDateTime(obj.optString("start"), tz) ?: return null
         val durationMin = parseIsoDuration(obj.optString("duration", "PT1H"))
@@ -289,6 +289,13 @@ class CalendarJmapClient(private val context: Context) {
         return "%04d-%02d-%02dT%02d:%02d:%02d".format(
             c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH),
             c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), c.get(Calendar.SECOND))
+    }
+
+    /** JSCalendar all-day events take a local date, not a date-time. */
+    private fun dateOnly(epoch: Long): String {
+        val c = Calendar.getInstance(CalendarPrefs.zone()).apply { timeInMillis = epoch }
+        return "%04d-%02d-%02d".format(
+            c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
     }
 
     private fun utcDateTime(epoch: Long): String {

@@ -128,7 +128,7 @@ internal fun MainActivity.setupEmailDetailView() {
                 setPadding(0, barHeight, 0, 0)
             }
     detailBarHeight = barHeight
-    // Pinned Gmail-style header: subject + star on top, then sender/date with
+    // Pinned message header: subject + star on top, then sender/date with
     // "to me" expander, reply and an overflow menu for the remaining actions.
     val headerWrap =
             LinearLayout(this).apply {
@@ -974,11 +974,10 @@ internal fun MainActivity.buildHtmlContent(rawBodyIn: String, subject: String = 
     val textColor = tokens.textPrimary.toCssHex()
     val linkColor = currentAccentColor
 
-    // Shared reading column, modelled on Bulwark's email viewer: 14px base type at
-    // 100% text scale, centred at 720px on wide screens (tablets/landscape). The
-    // fixed-width overflow itself is handled by EMAIL_FIT_SCRIPT; the caps below
-    // only stop a single oversized image/table from forcing the whole mail to
-    // shrink, which is the same split Bulwark uses.
+    // Shared reading column: 14px base type at 100% text scale, centred at 720px on
+    // wide screens (tablets/landscape). The fixed-width overflow itself is handled by
+    // EMAIL_FIT_SCRIPT; the caps below only stop a single oversized image/table from
+    // forcing the whole mail to shrink.
     val readingCss = """
         html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
         html,body{overflow-x:hidden}

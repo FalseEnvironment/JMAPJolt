@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.CalendarContract
 import androidx.core.content.ContextCompat
+import java.util.Calendar
 import java.util.TimeZone
 
 /**
@@ -22,6 +23,24 @@ object CalendarProvider {
     fun isProviderEventId(id: String): Boolean = id.startsWith(ID_PREFIX)
     private fun rowId(eventId: String): Long? = eventId.removePrefix(ID_PREFIX).toLongOrNull()
     private fun eventId(rowId: Long): String = "$ID_PREFIX$rowId"
+
+    /** All-day provider rows are UTC midnight; the app model stores local midnight. */
+    private fun utcDayToLocalMidnight(epoch: Long): Long {
+        val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = epoch }
+        val local = CalendarPrefs.calendar()
+        local.clear()
+        local.set(utc.get(Calendar.YEAR), utc.get(Calendar.MONTH), utc.get(Calendar.DAY_OF_MONTH))
+        return local.timeInMillis
+    }
+
+    /** The inverse for writes: a model-local all-day date back to UTC midnight. */
+    private fun localMidnightToUtcDay(epoch: Long): Long {
+        val local = CalendarPrefs.calendar().apply { timeInMillis = epoch }
+        val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+        utc.clear()
+        utc.set(local.get(Calendar.YEAR), local.get(Calendar.MONTH), local.get(Calendar.DAY_OF_MONTH))
+        return utc.timeInMillis
+    }
 
     fun hasReadPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) ==
@@ -106,9 +125,11 @@ object CalendarProvider {
                         // Rows written with a malformed DURATION expand to zero-length instances;
                         // fall back to a sane span so they stay readable in the timeline.
                         val rawEnd = c.getLong(2)
-                        val end = if (rawEnd > begin) rawEnd
+                        val safeEnd = if (rawEnd > begin) rawEnd
                             else begin + if (allDay) 86_400_000L else 3_600_000L
-                        val dur = ((end - begin) / 60_000L).toInt().coerceAtLeast(0)
+                        val start = if (allDay) utcDayToLocalMidnight(begin) else begin
+                        val end = if (allDay) utcDayToLocalMidnight(safeEnd) else safeEnd
+                        val dur = ((end - start) / 60_000L).toInt().coerceAtLeast(0)
                         val color = c.getInt(7)
                         val rowId = c.getLong(0)
                         rowIds += rowId
@@ -118,13 +139,13 @@ object CalendarProvider {
                             title = c.getString(3) ?: "(no title)",
                             description = c.getString(6) ?: "",
                             location = c.getString(5) ?: "",
-                            start = begin,
+                            start = start,
                             durationMinutes = dur,
                             allDay = allDay,
                             color = if (color != 0) String.format("#%06X", 0xFFFFFF and color) else null,
                             recurrence = RecurrenceRule.fromRRule(c.getString(8))
                         )
-                        out += EventOccurrence(event, begin, end)
+                        out += EventOccurrence(event, start, end)
                     }
                 }
         }
@@ -163,13 +184,15 @@ object CalendarProvider {
     /** Insert or update an event row. Returns the provider-backed [CalendarEvent.id], or null. */
     fun upsert(context: Context, event: CalendarEvent, calendarId: Long): String? {
         if (!hasWritePermission(context)) return null
-        val tz = TimeZone.getDefault().id
+        val tz = if (event.allDay) "UTC" else TimeZone.getDefault().id
+        val dtStart = if (event.allDay) localMidnightToUtcDay(event.start) else event.start
+        val dtEnd = if (event.allDay) localMidnightToUtcDay(event.end) else event.end
         val values = ContentValues().apply {
             put(CalendarContract.Events.CALENDAR_ID, calendarId)
             put(CalendarContract.Events.TITLE, event.title)
             put(CalendarContract.Events.DESCRIPTION, event.description)
             put(CalendarContract.Events.EVENT_LOCATION, event.location)
-            put(CalendarContract.Events.DTSTART, event.start)
+            put(CalendarContract.Events.DTSTART, dtStart)
             put(CalendarContract.Events.ALL_DAY, if (event.allDay) 1 else 0)
             put(CalendarContract.Events.EVENT_TIMEZONE, tz)
             val rrule = event.recurrence?.toRRule()
@@ -184,7 +207,7 @@ object CalendarProvider {
                 put(CalendarContract.Events.DURATION, duration)
                 putNull(CalendarContract.Events.DTEND)
             } else {
-                put(CalendarContract.Events.DTEND, event.end)
+                put(CalendarContract.Events.DTEND, dtEnd)
                 putNull(CalendarContract.Events.DURATION)
             }
         }

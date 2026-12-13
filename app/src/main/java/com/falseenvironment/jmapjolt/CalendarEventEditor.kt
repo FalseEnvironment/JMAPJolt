@@ -107,7 +107,15 @@ object CalendarEventEditor {
         // working state — independent start and end instants (supports multi-day events)
         val cal = CalendarPrefs.calendar().apply { timeInMillis = existing?.start ?: defaultStart }
         val endCal = CalendarPrefs.calendar().apply {
-            timeInMillis = cal.timeInMillis + (existing?.durationMinutes ?: 60) * 60_000L
+            if (existing?.allDay == true) {
+                // The model stores an exclusive end; the editor shows the inclusive
+                // last day, so a one-day event starts and ends on the same date.
+                val days = (existing.durationMinutes / 1440).coerceAtLeast(1)
+                timeInMillis = cal.timeInMillis
+                add(Calendar.DAY_OF_YEAR, days - 1)
+            } else {
+                timeInMillis = cal.timeInMillis + (existing?.durationMinutes ?: 60) * 60_000L
+            }
         }
         var allDay = existing?.allDay ?: false
 
@@ -346,8 +354,19 @@ object CalendarEventEditor {
                 showErrorPill("End must be after start")
                 return
             }
-            val durationMin = (((endCal.timeInMillis - cal.timeInMillis) / 60_000L).toInt())
-                .coerceAtLeast(if (allDay) 1440 else 1)
+            val durationMin = if (allDay) {
+                // Inclusive end date: the selected end day is part of the event.
+                fun utcDay(c: Calendar): Long {
+                    val u = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                    u.clear()
+                    u.set(c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH))
+                    return u.timeInMillis
+                }
+                val days = ((utcDay(endCal) - utcDay(cal)) / 86_400_000L).toInt() + 1
+                days.coerceAtLeast(1) * 1440
+            } else {
+                ((endCal.timeInMillis - cal.timeInMillis) / 60_000L).toInt().coerceAtLeast(1)
+            }
             val freq = repeatOptions[repeatSpinner.selectedItemPosition].second
             val event = (existing ?: CalendarEvent(
                 id = UUID.randomUUID().toString(),

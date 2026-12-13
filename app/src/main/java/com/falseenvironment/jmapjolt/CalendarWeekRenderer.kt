@@ -169,11 +169,17 @@ object CalendarWeekRenderer {
     ) {
         val weekEnd = nextMidnight(days.last(), CalendarPrefs.zone())
         banded.forEach { occ ->
-            // All-day instants are UTC-based; shift them onto the local day they cover.
-            val offset = if (occ.event.allDay)
-                CalendarPrefs.zone().getOffset(occ.start).toLong() else 0L
-            val start = occ.start - offset
-            val end = occ.end - offset
+            // All-day events are local-midnight instants; add whole local days so DST
+            // never pushes the chip into a neighbouring column.
+            val start = occ.start
+            val end = if (occ.event.allDay) {
+                CalendarPrefs.calendar().apply {
+                    timeInMillis = occ.start
+                    add(java.util.Calendar.DAY_OF_YEAR, (occ.event.durationMinutes / 1440).coerceAtLeast(1))
+                }.timeInMillis
+            } else {
+                occ.end
+            }
             if (end <= days.first() || start >= weekEnd) return@forEach
             val firstCol = days.indexOfLast { it <= start }.coerceAtLeast(0)
             val lastCol = days.indexOfLast { it < end }.coerceAtLeast(firstCol)

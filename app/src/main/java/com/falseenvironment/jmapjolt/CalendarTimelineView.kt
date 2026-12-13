@@ -82,11 +82,17 @@ class CalendarTimelineView(context: Context) : View(context) {
         if (days.isEmpty()) return emptyList()
         val dayEnd = nextMidnight(days.last(), CalendarPrefs.zone())
         val spans = occurrences.filter { isBanded(it) }.mapNotNull { occ ->
-            // All-day instants are UTC-based; shift them to the local day they belong to.
-            val off = if (occ.event.allDay)
-                java.util.TimeZone.getDefault().getOffset(occ.start).toLong() else 0L
-            val start = occ.start - off
-            val end = occ.end - off
+            // All-day events are local-midnight instants; their end is a whole number of
+            // local days, so add days rather than relying on a 24h millisecond span (DST).
+            val start = occ.start
+            val end = if (occ.event.allDay) {
+                CalendarPrefs.calendar().apply {
+                    timeInMillis = occ.start
+                    add(Calendar.DAY_OF_YEAR, (occ.event.durationMinutes / 1440).coerceAtLeast(1))
+                }.timeInMillis
+            } else {
+                occ.end
+            }
             if (end <= days.first() || start >= dayEnd) return@mapNotNull null
             val first = days.indexOfLast { it <= start }.coerceAtLeast(0)
             val last = days.indexOfLast { it < end }.coerceAtLeast(first)

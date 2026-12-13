@@ -66,8 +66,28 @@ class CalendarMonthView(context: Context) : View(context) {
     private fun countByDay() {
         counts.clear()
         for (occ in occurrences) {
-            val key = CalendarTimelineView.midnight(occ.start)
-            counts[key] = (counts[key] ?: 0) + 1
+            val start = CalendarTimelineView.midnight(occ.start)
+            if (!occ.event.allDay) {
+                counts[start] = (counts[start] ?: 0) + 1
+                continue
+            }
+            // An all-day event covers every local day from its start to its exclusive
+            // end, so the count appears on each day it spans.
+            val days = (occ.event.durationMinutes / 1440).coerceAtLeast(1)
+            val end = CalendarPrefs.calendar().apply {
+                timeInMillis = occ.start
+                add(Calendar.DAY_OF_YEAR, days)
+            }.timeInMillis
+            var day = start
+            while (day < end) {
+                counts[day] = (counts[day] ?: 0) + 1
+                val next = CalendarPrefs.calendar().apply {
+                    timeInMillis = day
+                    add(Calendar.DAY_OF_YEAR, 1)
+                }.timeInMillis
+                if (next <= day) break
+                day = next
+            }
         }
     }
 

@@ -151,7 +151,7 @@ object CalendarIcs {
     }
 
     private fun dateStamp(epoch: Long): String {
-        val c = Calendar.getInstance().apply { timeInMillis = epoch }
+        val c = Calendar.getInstance(CalendarPrefs.zone()).apply { timeInMillis = epoch }
         return "%04d%02d%02d".format(
             c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
     }
@@ -160,13 +160,13 @@ object CalendarIcs {
         val t = s.trim()
         if (!t.contains("T")) {
             // DATE only (all-day): local midnight
-            val c = Calendar.getInstance()
+            val c = Calendar.getInstance(CalendarPrefs.zone())
             c.clear()
             c.set(t.substring(0, 4).toInt(), t.substring(4, 6).toInt() - 1, t.substring(6, 8).toInt())
             return@runCatching c.timeInMillis
         }
         val utc = t.endsWith("Z")
-        val tz = if (utc) TimeZone.getTimeZone("UTC") else TimeZone.getDefault()
+        val tz = if (utc) TimeZone.getTimeZone("UTC") else CalendarPrefs.zone()
         val b = t.removeSuffix("Z")
         val c = Calendar.getInstance(tz)
         c.clear()
